@@ -1,0 +1,15 @@
+name = "aui-campus-map-relay"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+REPO = "sadox9/aui-campus-map"
+BRANCH = "main"
+ALLOWED_ORIGIN = "https://sadox9.github.io"
+
+# Optional: limit each visitor to 5 proposals per hour. Create it with
+#   npx wrangler kv namespace create RATE
+# and paste the id it prints here:
+# [[kv_namespaces]]
+# binding = "RATE"
+# id = "<id>"
