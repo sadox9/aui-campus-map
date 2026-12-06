@@ -1,0 +1,42 @@
+name: Publish website
+# Publishes the map website (index.html + app/ + data/) on GitHub Pages whenever main changes.
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: ['Apply accepted proposals']
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Collect the website files
+        run: |
+          mkdir -p _site
+          cp -r index.html app data _site/
+          rm -f _site/data/ifrane-dem.json   # only needed by the scripts
+          touch _site/.nojekyll
+          sed -i "s/?v=dev/?v=${GITHUB_SHA::8}/g" _site/index.html   # new code after every update (no stale browser cache)
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

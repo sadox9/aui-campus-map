@@ -1,0 +1,37 @@
+name: Check proposal
+# Runs the map rules on every proposal and posts the result on its review page.
+on:
+  pull_request:
+    paths: ['proposals/**']
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Run the map rules
+        id: rules
+        run: |
+          git diff --name-only origin/${{ github.base_ref }}...HEAD > changed.txt
+          files=$(grep '^proposals/.*\.json$' changed.txt || true)
+          set +e
+          node scripts/check.mjs $files --changed-files=changed.txt > check-result.md
+          echo "status=$?" >> "$GITHUB_OUTPUT"
+          cat check-result.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Post the result on the proposal
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh pr comment ${{ github.event.pull_request.number }} --body-file check-result.md --edit-last 2>/dev/null || gh pr comment ${{ github.event.pull_request.number }} --body-file check-result.md
+      - name: Fail when a rule is broken
+        if: steps.rules.outputs.status != '0'
+        run: exit 1
