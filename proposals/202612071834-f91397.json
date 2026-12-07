@@ -1,0 +1,90 @@
+{
+ "format": 1,
+ "created": "2026-12-07T18:34:25.265Z",
+ "ops": {
+  "buildings": {
+   "upsert": [
+    {
+     "id": "B01",
+     "ring": [
+      [
+       33.54237,
+       -5.105421
+      ],
+      [
+       33.542355,
+       -5.105372
+      ],
+      [
+       33.542418,
+       -5.105432
+      ],
+      [
+       33.542703,
+       -5.105005
+      ],
+      [
+       33.542534,
+       -5.104845
+      ],
+      [
+       33.542268,
+       -5.105244
+      ],
+      [
+       33.542149,
+       -5.105296
+      ],
+      [
+       33.542155,
+       -5.105315
+      ],
+      [
+       33.541795,
+       -5.105336
+      ],
+      [
+       33.541804,
+       -5.105563
+      ],
+      [
+       33.542207,
+       -5.105539
+      ],
+      [
+       33.542205,
+       -5.105492
+      ]
+     ],
+     "levels": 2,
+     "kind": "RESIDENCE",
+     "name": "38 (TEST)",
+     "center": [
+      33.5422668,
+      -5.1052812
+     ],
+     "areaM2": 2415,
+     "osmRef": "way/583835788",
+     "osmLabel": "38",
+     "ringOverride": true
+    }
+   ],
+   "delete": []
+  },
+  "surfaces": {
+   "upsert": [],
+   "delete": []
+  },
+  "roads": {
+   "add": [],
+   "remove": []
+  }
+ },
+ "proposal": {
+  "id": "202612071834-f91397",
+  "title": "TEST relay check - please close",
+  "name": "Setup test",
+  "note": "Automatic end-to-end test of the proposal relay. Safe to close without merging.",
+  "received": "2026-12-07T18:34:28.218Z"
+ }
+}
