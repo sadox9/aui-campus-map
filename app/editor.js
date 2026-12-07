@@ -26,6 +26,72 @@
   var mode = 'straight', snapOn = true, roadKind = 'street', held = {}, panning = false;
   var KIND_NAME = { primary: 'Main road', street: 'Street', path: 'Footpath' };
   var zoneKind = 'ACADEMIC';
+  // ---------- landscaping (terrain brush) ----------
+  var TR = E.terrain = { mode: 'shift', size: 40, strength: 0.5, hover: null, stroke: null, slopeA: null };
+  var TMODES = [['shift', 'Raise / Lower', 'Left-click raises · right-click (or Ctrl) lowers'], ['level', 'Level', 'Flattens to the height where you start'], ['soften', 'Soften', 'Smooths bumps and sharp edges'], ['slope', 'Slope', 'Click a start point, then brush a ramp towards it']];
+  var tgrid = null;   // cached cell positions (metres) + campus mask for the current terrain grid
+  function tGrid() {
+    var ev = doc && doc.elevation; if (!ev || !ev.grid) return null;
+    if (tgrid && tgrid.ev === ev) return tgrid;
+    var X = [], Y = [], mask = new Uint8Array(ev.rows * ev.cols);
+    for (var c = 0; c < ev.cols; c++) X.push(toM(lat0, ev.bbox.w + (c / (ev.cols - 1)) * (ev.bbox.e - ev.bbox.w))[0]);
+    for (var r = 0; r < ev.rows; r++) Y.push(toM(ev.bbox.n - (r / (ev.rows - 1)) * (ev.bbox.n - ev.bbox.s), lng0)[1]);
+    for (r = 0; r < ev.rows; r++) for (c = 0; c < ev.cols; c++) mask[r * ev.cols + c] = inCampus([X[c], Y[r]], 30) ? 1 : 0;
+    var off = CampusBackend.base() && CampusBackend.base().elevation;
+    tgrid = { ev: ev, X: X, Y: Y, mask: mask, dx: X[1] - X[0], dy: Y[0] - Y[1], orig: off && off.grid && off.grid.length === ev.grid.length ? off.grid : ev.grid.slice() };
+    return tgrid;
+  }
+  function heightAt(m) {
+    var g = tGrid(); if (!g) return null; var ev = g.ev;
+    var fc = (m[0] - g.X[0]) / g.dx, fr = (g.Y[0] - m[1]) / g.dy, c = Math.max(0, Math.min(ev.cols - 2, Math.floor(fc))), r = Math.max(0, Math.min(ev.rows - 2, Math.floor(fr))), a = Math.min(1, Math.max(0, fc - c)), b = Math.min(1, Math.max(0, fr - r));
+    var G = function (rr, cc) { return ev.grid[rr * ev.cols + cc]; };
+    return G(r, c) * (1 - a) * (1 - b) + G(r, c + 1) * a * (1 - b) + G(r + 1, c) * (1 - a) * b + G(r + 1, c + 1) * a * b;
+  }
+  /** one brush step at metre point m for dt seconds; returns true if anything moved */
+  function brush(m, dt, lower) {
+    var g = tGrid(); if (!g) return false; var ev = g.ev, H = ev.grid, R = TR.size, k = TR.strength, MAX = (window.CampusRules && CampusRules.TERRAIN_MAX) || 30;
+    var c0 = Math.max(0, Math.floor((m[0] - R - g.X[0]) / g.dx)), c1 = Math.min(ev.cols - 1, Math.ceil((m[0] + R - g.X[0]) / g.dx));
+    var r0 = Math.max(0, Math.floor((g.Y[0] - (m[1] + R)) / g.dy)), r1 = Math.min(ev.rows - 1, Math.ceil((g.Y[0] - (m[1] - R)) / g.dy));
+    var src = TR.mode === 'soften' ? H.slice() : H, moved = false, blocked = false;
+    for (var r = r0; r <= r1; r++) for (var c = c0; c <= c1; c++) {
+      var d = Math.hypot(g.X[c] - m[0], g.Y[r] - m[1]); if (d > R) continue;
+      var i = r * ev.cols + c; if (!g.mask[i]) { blocked = true; continue; }
+      var w = 0.5 + 0.5 * Math.cos(Math.PI * d / R), h = H[i], nh = h;
+      if (TR.mode === 'shift') nh = h + (lower ? -1 : 1) * 10 * k * w * dt;
+      else if (TR.mode === 'level') nh = h + (TR.stroke.target - h) * Math.min(1, 7 * k * w * dt);
+      else if (TR.mode === 'soften') {
+        var sum = 0, n = 0; for (var dr = -1; dr <= 1; dr++) for (var dc = -1; dc <= 1; dc++) { var rr = r + dr, cc = c + dc; if (rr >= 0 && rr < ev.rows && cc >= 0 && cc < ev.cols) { sum += src[rr * ev.cols + cc]; n++; } }
+        nh = h + (sum / n - h) * Math.min(1, 9 * k * w * dt);
+      } else if (TR.mode === 'slope' && TR.slopeA && TR.stroke.B) {
+        var A = TR.slopeA, B = TR.stroke.B, vx = B.m[0] - A.m[0], vy = B.m[1] - A.m[1], L2 = vx * vx + vy * vy || 1;
+        var t = Math.max(0, Math.min(1, ((g.X[c] - A.m[0]) * vx + (g.Y[r] - A.m[1]) * vy) / L2));
+        nh = h + (A.h + (B.h - A.h) * t - h) * Math.min(1, 7 * k * w * dt);
+      }
+      nh = Math.max(g.orig[i] - MAX, Math.min(g.orig[i] + MAX, nh));
+      if (Math.abs(nh - h) > 1e-4) { H[i] = nh; moved = true; }
+    }
+    if (blocked && !TR.warned) { TR.warned = true; toast('Only the campus can be landscaped — the brush stops at the edge.', true); }
+    return moved;
+  }
+  function terrainTick(now) {
+    var st = TR.stroke; if (!st || !E.active) return;
+    var dt = Math.min(0.05, (now - st.t) / 1000); st.t = now;
+    if (TR.hover && brush(TR.hover, dt, st.lower)) { st.moved = true; if (now - (st.drawn || 0) > 50) { st.drawn = now; window.__view.setData(payload()); } }
+    requestAnimationFrame(terrainTick);
+  }
+  function terrainDown(e, p) {
+    var m = mAt(p[0], p[1]); TR.hover = m;
+    if (!tGrid()) return toast('No terrain data loaded.', true);
+    if (TR.mode === 'slope' && (!TR.slopeA || e.shiftKey)) { TR.slopeA = { m: m, h: heightAt(m) }; toast('Slope start set — now brush where the ramp should go (Shift+click to move the start).'); renderPanel(); return redraw(); }
+    snapshot(); TR.warned = false;
+    TR.stroke = { t: performance.now(), lower: e.button === 2 || e.ctrlKey, target: heightAt(m), B: { m: m, h: heightAt(m) }, moved: false };
+    drag = { terrain: true }; capture(e); requestAnimationFrame(terrainTick);
+  }
+  function terrainUp() {
+    var st = TR.stroke; TR.stroke = null; if (!st) return;
+    if (!st.moved) { history.pop(); return; }
+    changed();
+  }
   var bDraft = null;   // { angle, rects: [[x0,y0,x1,y1] in the building's own frame], cur }
   function bFrame(angle) { var c = Math.cos(angle), s2 = Math.sin(angle); return { to: function (p) { return [p[0] * c + p[1] * s2, -p[0] * s2 + p[1] * c]; }, from: function (q) { return [q[0] * c - q[1] * s2, q[0] * s2 + q[1] * c]; } }; }
   function snapHalf(v) { return Math.round(v * 2) / 2; }   // 0.5 m grid: clean right-angled shapes
@@ -316,7 +382,7 @@
       if (e.name) o.name = e.name; if (e.oneway) o.oneway = true; if (e.restricted) o.restricted = true; if (e.noFoot) o.noFoot = true;
       return o;
     });
-    return { nodes: nodes, edges: edges, buildings: d.buildings, surfaces: (d.surfaces || []).map(function (s) { return { id: s.id || newId('s'), type: s.type, ring: s.ring }; }) };
+    return { nodes: nodes, edges: edges, elevation: d.elevation ? JSON.parse(JSON.stringify(d.elevation)) : null, buildings: d.buildings, surfaces: (d.surfaces || []).map(function (s) { return { id: s.id || newId('s'), type: s.type, ring: s.ring }; }) };
   }
   function toServer() {
     var ids = {}, nodes = [], k = 0;
@@ -327,7 +393,7 @@
       if (e.name) o.name = e.name; if (e.oneway) o.oneway = true; if (e.restricted) o.restricted = true; if (e.noFoot) o.noFoot = true;
       return o;
     });
-    return { network: { nodes: nodes, edges: edges }, buildings: doc.buildings, surfaces: (doc.surfaces || []).map(function (s) { return { id: s.id, type: s.type, ring: s.ring.map(function (p) { return [+(+p[0]).toFixed(7), +(+p[1]).toFixed(7)]; }) }; }), validation: lastValidation && lastValidation.summary };
+    return { network: { nodes: nodes, edges: edges }, elevation: doc.elevation, buildings: doc.buildings, surfaces: (doc.surfaces || []).map(function (s) { return { id: s.id, type: s.type, ring: s.ring.map(function (p) { return [+(+p[0]).toFixed(7), +(+p[1]).toFixed(7)]; }) }; }), validation: lastValidation && lastValidation.summary };
   }
 
   function snapshot() { history.push(JSON.stringify(doc)); if (history.length > 200) history.shift(); future = []; }
@@ -769,7 +835,7 @@
       var ll = edgeLine(e).map(function (p) { return toLL(p[0], p[1]); });
       (e.kind === 'primary' ? roads : e.kind === 'street' ? streets : paths).push(ll);
     });
-    return Object.assign({}, base, { roads: roads, streets: streets, paths: paths, buildings: doc.buildings, surfaces: doc.surfaces || [] });
+    return Object.assign({}, base, { roads: roads, streets: streets, paths: paths, buildings: doc.buildings, surfaces: doc.surfaces || [], elevation: doc.elevation || base.elevation });
   }
   function redraw() { if (window.__view) window.__view.redraw(); }
   function changed(msg) {
@@ -923,8 +989,48 @@
         ctx.beginPath(); ctx.arc(hs2[0], hs2[1], hov.snap ? 9 : 5, 0, 7); ctx.stroke();
       }
     }
+    if (tool === 'terrain') drawTerrainTool(ctx, S, api);
     ctx.restore();
   };
+  function drawTerrainTool(ctx, S, api) {
+    var g = tGrid(); if (!g) return; var ev = g.ev, H = ev.grid;
+    // contour lines every 2 m (every 10 m stronger) — marching squares over the visible cells
+    var sm = function (x, y) { var q = toLL(x, y); return api.toScreen(q[0], q[1]); };
+    var tl = mAt(0, 0), br = mAt(innerWidth, innerHeight), tr2 = mAt(innerWidth, 0), bl = mAt(0, innerHeight);
+    var xs = [tl[0], br[0], tr2[0], bl[0]], ys = [tl[1], br[1], tr2[1], bl[1]];
+    var c0 = Math.max(0, Math.floor((Math.min.apply(null, xs) - g.X[0]) / g.dx)), c1 = Math.min(ev.cols - 2, Math.ceil((Math.max.apply(null, xs) - g.X[0]) / g.dx));
+    var r0 = Math.max(0, Math.floor((g.Y[0] - Math.max.apply(null, ys)) / g.dy)), r1 = Math.min(ev.rows - 2, Math.ceil((g.Y[0] - Math.min.apply(null, ys)) / g.dy));
+    var step = 2, minor = new Path2D(), major = new Path2D();
+    for (var r = r0; r <= r1; r++) for (var c = c0; c <= c1; c++) {
+      var i = r * ev.cols + c, h = [H[i], H[i + 1], H[i + ev.cols + 1], H[i + ev.cols]], P = [[g.X[c], g.Y[r]], [g.X[c + 1], g.Y[r]], [g.X[c + 1], g.Y[r + 1]], [g.X[c], g.Y[r + 1]]];
+      var lo = Math.min.apply(null, h), hi = Math.max.apply(null, h);
+      for (var lv = Math.ceil(lo / step) * step; lv < hi; lv += step) {
+        var pts = [];
+        for (var k = 0; k < 4; k++) { var a = h[k], b = h[(k + 1) % 4]; if ((a < lv) !== (b < lv)) { var t = (lv - a) / (b - a), A = P[k], B = P[(k + 1) % 4]; pts.push(sm(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t)); } }
+        var path = lv % 10 === 0 ? major : minor;
+        for (var q = 0; q + 1 < pts.length; q += 2) { path.moveTo(pts[q][0], pts[q][1]); path.lineTo(pts[q + 1][0], pts[q + 1][1]); }
+      }
+    }
+    ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(220,222,218,0.16)'; ctx.stroke(minor);
+    ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(220,222,218,0.42)'; ctx.stroke(major);
+    if (TR.slopeA) { var a0 = S(TR.slopeA.m); ctx.fillStyle = '#5fb37c'; ctx.beginPath(); ctx.arc(a0[0], a0[1], 6, 0, 7); ctx.fill();
+      if (TR.hover) { var h0 = S(TR.hover); ctx.setLineDash([6, 5]); ctx.strokeStyle = '#5fb37c'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(a0[0], a0[1]); ctx.lineTo(h0[0], h0[1]); ctx.stroke(); ctx.setLineDash([]); } }
+    if (!TR.hover) return;
+    var cpos = S(TR.hover), rad = TR.size / api.metersPerPixel(), ok = inCampus(TR.hover, 30);
+    ctx.strokeStyle = ok ? (TR.stroke ? '#ffffff' : '#5fb37c') : '#f87171'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cpos[0], cpos[1], rad, 0, 7); ctx.stroke();
+    ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.arc(cpos[0], cpos[1], rad * 0.5, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
+    ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.arc(cpos[0], cpos[1], 2.5, 0, 7); ctx.fill();
+    var hh = heightAt(TR.hover), o = null;
+    if (hh != null) {
+      var fc = Math.round((TR.hover[0] - g.X[0]) / g.dx), fr = Math.round((g.Y[0] - TR.hover[1]) / g.dy);
+      if (fc >= 0 && fc < ev.cols && fr >= 0 && fr < ev.rows) o = g.orig[fr * ev.cols + fc];
+      var dz = o == null ? 0 : H[fr * ev.cols + fc] - o, txt = hh.toFixed(1) + ' m' + (Math.abs(dz) >= 0.1 ? '  (' + (dz > 0 ? '+' : '') + dz.toFixed(1) + ')' : '');
+      ctx.font = '600 12px system-ui'; var tw = ctx.measureText(txt).width;
+      ctx.fillStyle = 'rgba(18,19,20,0.9)'; ctx.fillRect(cpos[0] + rad * 0.7 + 8, cpos[1] - 10, tw + 12, 20);
+      ctx.fillStyle = '#e7e6e2'; ctx.fillText(txt, cpos[0] + rad * 0.7 + 14, cpos[1] + 4);
+    }
+  }
   function handles(poly) {
     var c = centroid(poly), far = poly.reduce(function (a, p) { return dist(p, c) > dist(a, c) ? p : a; }, poly[0]);
     var dir = [far[0] - c[0], far[1] - c[1]], L = Math.hypot(dir[0], dir[1]) || 1;
@@ -953,6 +1059,10 @@
     else if (tool === 'zone') t = '<b>Building type</b>' + TYPES().map(function (ty, i) {
         return '<span class="k zchip' + (ty.id === zoneKind ? ' on' : '') + '" data-z="' + ty.id + '"><i style="background:' + ty.swatch + '"></i>' + ty.label + ' ' + kbd(i + 1) + '</span>'; }).join('')
         + hintHtml([[kbd('Click / drag'), 'paint buildings'], [kbd('Right-click'), 'exit']]);
+    else if (tool === 'terrain') t = '<b>Landscaping</b>' + TMODES.map(function (x, i) { return '<span class="k zchip' + (x[0] === TR.mode ? ' on' : '') + '" data-tm="' + x[0] + '" title="' + x[2] + '">' + x[1] + ' ' + kbd(i + 1) + '</span>'; }).join('')
+        + '<span class="k">Size <input type="range" class="tr-size" min="12" max="160" step="2" value="' + TR.size + '"> <b class="tr-sv">' + TR.size + ' m</b> ' + kbd('[ ]') + '</span>'
+        + '<span class="k">Strength <input type="range" class="tr-str" min="0.1" max="1" step="0.1" value="' + TR.strength + '"> <b class="tr-tv">' + Math.round(TR.strength * 100) + '%</b> ' + kbd(', .') + '</span>'
+        + hintHtml(TR.mode === 'shift' ? [[kbd('Hold left'), 'raise'], [kbd('Hold right'), 'lower']] : TR.mode === 'slope' ? [[kbd('Click'), TR.slopeA ? 'start set ✓ — hold to brush the ramp' : 'set the start point'], [kbd('Shift+click'), 'move the start']] : [[kbd('Hold left'), TR.mode === 'level' ? 'flatten to the starting height' : 'smooth']]);
     else if (tool === 'upgrade') t = '<b>Upgrade → ' + KIND_NAME[roadKind] + '</b>' + hintHtml([[kbd('Click'), 'change road type'], [kbd('1 2 3'), 'pick type'], [kbd('Right-click'), 'exit tool']]);
     else if (!sel) t = '<b>Move</b>' + hintHtml([[kbd('Click'), 'select road, junction or building'], [kbd('Drag'), 'move / bend'], [kbd('W A S D'), 'pan'], [kbd('Wheel'), 'zoom']]);
     else if (sel.type === 'surface') t = '<b>' + stypeOf(sel.s.type).label + '</b>' + hintHtml([[kbd('Drag'), 'move'], [kbd('Drag corner'), 'reshape'], [kbd('Drag +'), 'add a corner'], [kbd('Click corner + Del'), 'delete corner'], [kbd('Right-click corner'), 'delete corner'], [kbd('Del'), sel.corner >= 0 ? 'delete corner' : 'delete surface']]);
@@ -960,6 +1070,10 @@
     else if (sel.type === 'edge') t = '<b>' + KIND_NAME[sel.e.kind] + '</b>' + hintHtml([[kbd('Drag'), 'bend'], [kbd('Del'), 'delete'], [kbd('Right-click'), 'deselect']]);
     else t = '<b>' + (sel.b.number && sel.b.name ? sel.b.number + ' · ' + sel.b.name : sel.b.name || (sel.b.number ? 'Building ' + sel.b.number : 'Unnamed building')) + '</b>' + hintHtml([[kbd('Drag'), 'move'], [kbd('Q E'), 'rotate'], [kbd('+ −'), 'size'], [kbd('PgUp PgDn'), 'floors'], [kbd('Del'), 'delete']]);
     el.innerHTML = t;
+    el.querySelectorAll('[data-tm]').forEach(function (c) { c.onclick = function () { TR.mode = c.dataset.tm; TR.slopeA = null; renderPanel(); redraw(); }; });
+    var trs = el.querySelector('.tr-size'), trt = el.querySelector('.tr-str');
+    if (trs) trs.oninput = function () { TR.size = +trs.value; el.querySelector('.tr-sv').textContent = TR.size + ' m'; redraw(); };
+    if (trt) trt.oninput = function () { TR.strength = +trt.value; el.querySelector('.tr-tv').textContent = Math.round(TR.strength * 100) + '%'; };
     el.querySelectorAll('[data-z]').forEach(function (c) { c.onclick = function () { zoneKind = c.dataset.z; renderPanel(); }; });
     el.querySelectorAll('[data-sf]').forEach(function (c) { c.onclick = function () { surfaceType = c.dataset.sf; renderPanel(); redraw(); }; });
     el.querySelectorAll('[data-sh]').forEach(function (c) { c.onclick = function () { surfaceShape = c.dataset.sh; draftS = null; renderPanel(); redraw(); }; });
@@ -1159,7 +1273,14 @@
   function down(e) {
     if (!E.active) return;
     var p = local(e), v = window.__view;
-    if (E.space || e.button === 1) { drag = { pan: true, last: p }; capture(e); return; }   // Space+drag / middle-drag = pan
+    if (e.button === 1) { e.preventDefault(); drag = { rot: true, last: p }; capture(e); return; }           // middle-drag = rotate the view
+    if (E.space) { drag = { pan: true, last: p }; capture(e); return; }                                      // Space+drag = pan
+    if (tool === 'terrain' && (e.button === 0 || (e.button === 2 && TR.mode === 'shift'))) return terrainDown(e, p);
+    if (e.button === 2 && !drag) { drag = { rpan: true, last: p, start: p, moved: false, ev: { button: 2, clientX: e.clientX, clientY: e.clientY } }; capture(e); return; }
+    return downButtons(e, p);
+  }
+  function downButtons(e, p) {
+    var v = window.__view;
     if (e.button === 2) { var ci = cornerAt(p); if (ci >= 0) return deleteCorner(ci); stepBack(); return; }                                          // right-click = step back / deselect / leave tool
     if (e.button !== 0) return;
     capture(e);
@@ -1227,6 +1348,9 @@
   function move(e) {
     if (!E.active) return;
     var p = local(e);
+    if (drag && drag.rot) { window.__view.orbit(p[0] - drag.last[0], 0); drag.last = p; return; }
+    if (drag && drag.rpan) { if (Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 5) drag.moved = true; if (drag.moved) window.__view.panBy(p[0] - drag.last[0], p[1] - drag.last[1]); drag.last = p; return; }
+    if (tool === 'terrain') { TR.hover = mAt(p[0], p[1]); redraw(); return; }
     if (isDraw(tool) && !drag) { E.hover = placeAt(p[0], p[1], e); redraw(); return; }
     if (tool === 'building') {
       if (drag && drag.bdraw && bDraft && bDraft.cur) { var lp2 = bFrame(bDraft.angle).to(mAt(p[0], p[1])); bDraft.cur[2] = snapHalf(lp2[0]); bDraft.cur[3] = snapHalf(lp2[1]); }
@@ -1267,7 +1391,9 @@
   function up(e) {
     if (!E.active || !drag) return;
     var d = drag; drag = null;
-    if (d.pan) return;
+    if (d.pan || d.rot) return;
+    if (d.terrain) return terrainUp();
+    if (d.rpan) { if (!d.moved) downButtons(d.ev, d.start); return; }
     if (d.bdraw) {
       if (bDraft && bDraft.cur) {
         var r0 = bDraft.cur; bDraft.cur = null;
@@ -1344,6 +1470,12 @@
     if (k === 'Escape' || (k === 'Backspace' && draft)) { e.preventDefault(); return stepBack(); }
     if ((k === 'Delete' || k === 'Backspace') && sel && sel.type === 'surface' && sel.corner >= 0) { e.preventDefault(); return deleteCorner(sel.corner); }
     if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); return deleteSelection(); }
+    if (tool === 'terrain') {
+      if (/^[1-4]$/.test(k)) { TR.mode = TMODES[+k - 1][0]; TR.slopeA = null; renderPanel(); return redraw(); }
+      if (k === ']' || k === '[') { TR.size = Math.max(12, Math.min(160, Math.round(TR.size * (k === ']' ? 1.2 : 1 / 1.2)))); renderPanel(); return redraw(); }
+      if (k === '.' || k === ',') { TR.strength = Math.max(0.1, Math.min(1, Math.round((TR.strength + (k === '.' ? 0.1 : -0.1)) * 10) / 10)); return renderPanel(); }
+      if (k === 'Tab') { e.preventDefault(); var ti = TMODES.findIndex(function (x) { return x[0] === TR.mode; }); TR.mode = TMODES[(ti + 1) % 4][0]; TR.slopeA = null; renderPanel(); return redraw(); }
+    }
     if (k === 'Tab' && tool === 'surface') { e.preventDefault(); var shs = ['polygon', 'rect', 'circle', 'edit']; surfaceShape = shs[(shs.indexOf(surfaceShape) + 1) % 4]; draftS = null; renderPanel(); return redraw(); }
     if (k === 'Tab') { e.preventDefault(); var ms = ['straight', 'curved', 'freeform']; return setMode(ms[(ms.indexOf(mode) + (e.shiftKey ? 2 : 1)) % 3]); }
     if (kl.length === 1 && 'wasd'.indexOf(kl) >= 0) { held[kl] = true; if (!panning) { panning = true; requestAnimationFrame(panTick); } e.preventDefault(); return; }
@@ -1369,6 +1501,7 @@
     if (kl === 't') return setTool('zone');
     if (kl === 'l') return setTool('surface');
     if (kl === 'k') return setTool('building');
+    if (kl === 'h') return setTool('terrain');
     if (tool === 'building' && (kl === 'q' || kl === 'e')) { E.buildingAngle = (E.buildingAngle || 0) + (kl === 'q' ? 1 : -1) * Math.PI / 36; if (bDraft) bDraft.angle = E.buildingAngle; renderPanel(); return redraw(); }
     if ((k === ']' || k === '[') && sel && sel.type === 'surface') { e.preventDefault(); return growSurface(sel.s, k === ']' ? 2 : -2); }
     if (tool === 'surface' && /^[0-9]$/.test(k)) { surfaceType = STYPES()[k === '0' ? 9 : +k - 1].id; renderPanel(); return redraw(); }
@@ -1386,7 +1519,8 @@
     if (isDraw(t)) roadKind = t;
     tool = t; draft = null; draftS = null; bDraft = null; E.hover = null; E.hoverT = null; E.hoverM = null; E.lastBuilt = null;
     if (t !== 'select' && !(t === 'surface' && sel && sel.type === 'surface')) sel = null;
-    ov.style.cursor = t === 'select' ? 'default' : t === 'building' ? 'crosshair' : t === 'bulldoze' ? 'not-allowed' : (t === 'upgrade' || t === 'zone') ? 'pointer' : 'crosshair';
+    TR.slopeA = null; TR.stroke = null;
+    ov.style.cursor = t === 'terrain' ? 'none' : t === 'select' ? 'default' : t === 'building' ? 'crosshair' : t === 'bulldoze' ? 'not-allowed' : (t === 'upgrade' || t === 'zone') ? 'pointer' : 'crosshair';
     renderPanel(); redraw();
   }
 
@@ -1409,6 +1543,8 @@
   };
   E.stop = function () { E.active = false; document.body.classList.remove('editing'); draft = null; sel = null; window.__view.setOptions({ flat: false }); redraw(); };
   E.isDirty = function () { return dirty; };
+  E.getTool = function () { return tool; };
+  E.setTool = function (t) { if (E.active) setTool(t); };
   E.reload = function () { if (!E.active) return Promise.resolve(); return CampusBackend.loadDoc().then(function (d) { doc = fromServer(d); history = []; future = []; sel = null; draft = null; changed(); clearTimeout(saveT); }); };
   E.selectBuildingById = function (id) { var b = (doc.buildings || []).filter(function (x) { return x.id === id; })[0]; if (b) { setTool('select'); sel = { type: 'building', b: b }; renderPanel(); redraw(); } };
 

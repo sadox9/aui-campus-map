@@ -38,7 +38,10 @@ export default {
     if (!c || c.format !== 1 || !c.ops || !c.ops.buildings || !c.ops.surfaces || !c.ops.roads
         || ![c.ops.buildings.upsert, c.ops.buildings.delete, c.ops.surfaces.upsert, c.ops.surfaces.delete, c.ops.roads.add, c.ops.roads.remove].every(isList))
       return reply(400, { error: 'This does not look like a map change.' });
-    const total = c.ops.buildings.upsert.length + c.ops.buildings.delete.length + c.ops.surfaces.upsert.length + c.ops.surfaces.delete.length + c.ops.roads.add.length + c.ops.roads.remove.length;
+    if (c.ops.terrain != null && (typeof c.ops.terrain !== 'object' || !isList(c.ops.terrain.set) || !c.ops.terrain.set.every((x) => isList(x) && x.length === 2 && Number.isInteger(x[0]) && Number.isFinite(x[1]))))
+      return reply(400, { error: 'This does not look like a map change.' });
+    const terrainN = c.ops.terrain ? c.ops.terrain.set.length : 0;
+    const total = c.ops.buildings.upsert.length + c.ops.buildings.delete.length + c.ops.surfaces.upsert.length + c.ops.surfaces.delete.length + c.ops.roads.add.length + c.ops.roads.remove.length + terrainN;
     if (!total) return reply(400, { error: 'There are no changes to propose.' });
 
     // ---- rate limit (optional KV) ----

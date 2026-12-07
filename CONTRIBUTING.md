@@ -10,6 +10,18 @@ Thank you for helping! You don't need an account or any technical knowledge — 
 
 A maintainer reviews every proposal. When it's accepted, it appears on the map for everyone.
 
+New here? The website opens with a short overview, and **Help → Interactive tutorial** walks you through everything step by step.
+
+## Moving around
+
+| | |
+|---|---|
+| Left or right drag | Pan |
+| Middle drag (or Alt + drag) | Rotate and tilt the camera |
+| Mouse wheel | Zoom |
+| W A S D / arrows | Move · Q E turn · R F tilt (when exploring) |
+| Home · T · Tab | Whole campus · top view · show/hide the panels |
+
 ## The tools
 
 | Tool | Key | What it does |
@@ -18,6 +30,7 @@ A maintainer reviews every proposal. When it's accepted, it appears on the map f
 | **Building** | K | Drag rectangles — they join into one building. Q / E turns the grid; **Enter** finishes |
 | **Surfaces** | L | Paint areas: park, plaza, grass, forest, parking, sports pitch, water… |
 | **Main road / Street / Footpath** | 1 2 3 | Click to draw roads; each click adds a piece, right-click stops |
+| **Landscaping** | H | Shape the ground: **Raise/Lower** (hold left / right), **Level**, **Soften**, **Slope**. `[ ]` brush size, `, .` strength |
 | **Building type** | T | Paint buildings as academic, residential, catering, sports… |
 | **Bulldoze** | B | Click or drag over things to remove them |
 | **Undo / Redo** | Ctrl+Z / Ctrl+Y | |
@@ -38,6 +51,7 @@ The **Your work** panel tells you whether your changes follow the map rules. **�
 - Only the campus can be edited (the town around it comes from OpenStreetMap).
 - Buildings are made of **squares and rectangles** — right angles only. You can rotate a whole building.
 - Roads must not run on top of each other, and nothing may sit on a road or path.
+- Landscaping stays on campus and may raise or lower the ground by at most 30 m.
 - Painted areas never overlap — painting over an area takes that space; areas can share borders.
 
 ## Good proposals

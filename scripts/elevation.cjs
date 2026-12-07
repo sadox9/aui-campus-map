@@ -19,7 +19,16 @@ function loadDem() {
   if (!dem && fs.existsSync(DEM_FILE)) dem = JSON.parse(fs.readFileSync(DEM_FILE, 'utf8'));
   return dem;
 }
+let override = null;   // the campus terrain (reshaped by landscaping) is used inside its own area
+function setOverride(grid) { override = grid && grid.grid ? grid : null; }
+function sampleGrid(d, lat, lng) {
+  const fc = ((lng - d.bbox.w) / (d.bbox.e - d.bbox.w)) * (d.cols - 1), fr = ((d.bbox.n - lat) / (d.bbox.n - d.bbox.s)) * (d.rows - 1);
+  const c = Math.max(0, Math.min(d.cols - 2, Math.floor(fc))), r = Math.max(0, Math.min(d.rows - 2, Math.floor(fr))), a = Math.min(1, Math.max(0, fc - c)), b = Math.min(1, Math.max(0, fr - r));
+  const g = (rr, cc) => d.grid[rr * d.cols + cc];
+  return g(r, c) * (1 - a) * (1 - b) + g(r, c + 1) * a * (1 - b) + g(r + 1, c) * (1 - a) * b + g(r + 1, c + 1) * a * b;
+}
 function elevAt(lat, lng) {
+  if (override && lat <= override.bbox.n && lat >= override.bbox.s && lng >= override.bbox.w && lng <= override.bbox.e) return sampleGrid(override, lat, lng);
   const d = loadDem(); if (!d) return null;
   const fc = ((lng - d.bbox.w) / (d.bbox.e - d.bbox.w)) * (d.cols - 1), fr = ((d.bbox.n - lat) / (d.bbox.n - d.bbox.s)) * (d.rows - 1);
   const c = Math.max(0, Math.min(d.cols - 2, Math.floor(fc))), r = Math.max(0, Math.min(d.rows - 2, Math.floor(fr))), a = Math.min(1, Math.max(0, fc - c)), b = Math.min(1, Math.max(0, fr - r));
@@ -84,7 +93,7 @@ async function buildDem() {
   return { rows, cols, tiles: tiles.size, min: grid.reduce((a, v) => Math.min(a, v), Infinity), max: grid.reduce((a, v) => Math.max(a, v), -Infinity) };
 }
 
-module.exports = { annotate, elevAt };
+module.exports = { annotate, elevAt, setOverride };
 
 if (require.main === module) (async () => {
   if (!fs.existsSync(DEM_FILE) || process.argv.includes('--rebuild')) { const r = await buildDem(); console.log(`ifrane-dem.json: ${r.rows}×${r.cols} samples every ${STEP} m from ${r.tiles} tiles, ${r.min.toFixed(0)}–${r.max.toFixed(0)} m`); }

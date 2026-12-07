@@ -20,6 +20,7 @@ for (const f of files) {
   console.log('applied', path.basename(f) + ':', before, res.warnings.length ? '(' + res.warnings.join('; ') + ')' : '');
   fs.unlinkSync(f);
 }
+Elevation.setOverride(data.elevation);
 const n = Elevation.annotate(data.network.edges);
 console.log('elevation for', n, 'roads');
 const left = Rules.problems(data);

@@ -16,7 +16,8 @@ export function loadMap() {
   const map = readJson(P('campus-map.json'));
   const buildings = readJson(P('campus-buildings.json'));
   const boundary = readJson(P('campus-boundary.json')).boundary;
-  return { map, buildingsFile: buildings, data: { network: map.network, buildings: buildings.buildings, surfaces: map.surfaces || [], boundary } };
+  const elevation = readJson(P('campus-elevation.json'));
+  return { map, buildingsFile: buildings, elevationText: JSON.stringify(elevation), data: { network: map.network, buildings: buildings.buildings, surfaces: map.surfaces || [], boundary, elevation } };
 }
 export function saveMap(loaded, data) {
   loaded.map.network = data.network;
@@ -24,6 +25,7 @@ export function saveMap(loaded, data) {
   loaded.buildingsFile.buildings = data.buildings;
   fs.writeFileSync(P('campus-map.json'), JSON.stringify(loaded.map));
   fs.writeFileSync(P('campus-buildings.json'), JSON.stringify(loaded.buildingsFile, null, 1));
+  if (data.elevation && JSON.stringify(data.elevation) !== loaded.elevationText) fs.writeFileSync(P('campus-elevation.json'), JSON.stringify(data.elevation));
 }
 /** a proposal file: must look like a map change */
 export function readProposal(file) {

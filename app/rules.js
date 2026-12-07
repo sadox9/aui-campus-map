@@ -111,10 +111,19 @@
         buildings: diffById(base.buildings, edited.buildings, bFacts, bCompare),
         surfaces: diffById(base.surfaces || [], edited.surfaces || [], sFacts),
         roads: { add: add, remove: remove },
+        terrain: terrainDiff(base.elevation, edited.elevation),
       },
     };
   }
-  function countChanges(c) { if (!c || !c.ops) return 0; var o = c.ops; return o.buildings.upsert.length + o.buildings.delete.length + o.surfaces.upsert.length + o.surfaces.delete.length + o.roads.add.length + o.roads.remove.length; }
+  /** landscaping: the heights that differ from the official terrain, as [cell index, new height] (0.1 m) */
+  function terrainDiff(b, e) {
+    var set = [];
+    if (b && e && b.grid && e.grid && b.rows === e.rows && b.cols === e.cols)
+      for (var i = 0; i < b.grid.length; i++) { var h = Math.round(e.grid[i] * 10) / 10; if (Math.abs(h - b.grid[i]) >= 0.05) set.push([i, h]); }
+    return { rows: b ? b.rows : 0, cols: b ? b.cols : 0, set: set };
+  }
+  function terrainSet(o) { return o && o.terrain && Array.isArray(o.terrain.set) ? o.terrain.set : []; }
+  function countChanges(c) { if (!c || !c.ops) return 0; var o = c.ops; return o.buildings.upsert.length + o.buildings.delete.length + o.surfaces.upsert.length + o.surfaces.delete.length + o.roads.add.length + o.roads.remove.length + (terrainSet(o).length ? 1 : 0); }
   function summarize(c, base) {
     if (!countChanges(c)) return 'No changes yet';
     var o = c.ops, parts = [], ids = new Set(((base && base.buildings) || []).map(function (b) { return b.id; }));
@@ -123,6 +132,7 @@
     if (bAdd) parts.push(plural(bAdd, 'building') + ' added'); if (bMod) parts.push(plural(bMod, 'building') + ' changed'); if (o.buildings.delete.length) parts.push(plural(o.buildings.delete.length, 'building') + ' removed');
     var sAll = o.surfaces.upsert.length + o.surfaces.delete.length; if (sAll) parts.push(plural(sAll, 'area') + ' painted / changed');
     var rAdd = o.roads.add.length, rDel = o.roads.remove.length; if (rAdd || rDel) parts.push(plural(Math.max(rAdd, rDel), 'road piece') + ' edited');
+    if (terrainSet(o).length) parts.push('landscaping (' + Math.round(terrainSet(o).length * cellArea(base)) .toLocaleString('en') + ' m² of ground reshaped)');
     return parts.join(' · ');
   }
   function applyChanges(base, c) {
@@ -141,6 +151,11 @@
     var node = function (c) { var k = round6(c[0]) + ',' + round6(c[1]); if (!nodeAt.has(k)) { var id = keep.has(k) ? keep.get(k) : nid++; nodeAt.set(k, id); nodes.push({ id: id, lat: round6(c[0]), lng: round6(c[1]) }); } return nodeAt.get(k); };
     edges.forEach(function (e, i) { e.id = i; e.from = node(e.coords[0]); e.to = node(e.coords[e.coords.length - 1]); });
     d.network = { nodes: nodes, edges: edges };
+    var ts = terrainSet(o);
+    if (ts.length && d.elevation && d.elevation.grid) {
+      if (o.terrain.rows !== d.elevation.rows || o.terrain.cols !== d.elevation.cols) warn.push('landscaping was made for a different terrain grid — skipped');
+      else ts.forEach(function (x) { if (x[0] >= 0 && x[0] < d.elevation.grid.length && isFinite(x[1])) d.elevation.grid[x[0]] = x[1]; });
+    }
     return { data: d, warnings: warn };
   }
 
@@ -183,9 +198,26 @@
     var byKey = new Map(base.network.edges.map(function (e) { return [roadKey(e), e]; }));
     o.roads.remove.forEach(function (k) { var e = byKey.get(k); if (e && (e.source === 'osm-town' || outside(e.coords))) out.push({ rule: 'outside-campus', message: 'A road outside the campus was removed or changed (only the campus can be edited)', where: e.coords[0] }); });
     o.buildings.upsert.forEach(function (b) { if (!baseIds.has(b.id) && !isRectilinear(b.ring.map(M))) out.push({ rule: 'square-buildings', message: 'New buildings must be made of squares/rectangles (right angles only) — ' + (b.name || b.id), where: b.ring[0] }); });
+    var ts = terrainSet(o), ev = base.elevation;
+    if (ts.length) {
+      if (!ev || !ev.grid || o.terrain.rows !== ev.rows || o.terrain.cols !== ev.cols) out.push({ rule: 'terrain-grid', message: 'The landscaping was made for a different version of the terrain — please redo it' });
+      else {
+        var tooMuch = null, outsideT = null;
+        ts.forEach(function (x) {
+          var i = x[0], r = Math.floor(i / ev.cols), cI = i % ev.cols;
+          var lat = ev.bbox.n - (r / (ev.rows - 1)) * (ev.bbox.n - ev.bbox.s), lng = ev.bbox.w + (cI / (ev.cols - 1)) * (ev.bbox.e - ev.bbox.w), q = M([lat, lng]);
+          if (!isFinite(x[1]) || Math.abs(x[1] - ev.grid[i]) > TERRAIN_MAX) tooMuch = tooMuch || [lat, lng];
+          if (campus.length && !inside(q, campus) && edgeDist(q, campus) > 30) outsideT = outsideT || [lat, lng];
+        });
+        if (tooMuch) out.push({ rule: 'terrain-limit', message: 'The ground was raised or lowered by more than ' + TERRAIN_MAX + ' m somewhere', where: tooMuch });
+        if (outsideT) out.push({ rule: 'outside-campus', message: 'The landscaping goes outside the campus', where: outsideT });
+      }
+    }
     return out;
   }
+  var TERRAIN_MAX = 30;
+  function cellArea(d) { var ev = d && d.elevation; if (!ev || !ev.bbox) return 150; return ((ev.bbox.e - ev.bbox.w) * M_LNG / (ev.cols - 1)) * ((ev.bbox.n - ev.bbox.s) * M_LAT / (ev.rows - 1)); }
 
-  return { M: M, isRectilinear: isRectilinear, polysOverlap: polysOverlap, roadKey: roadKey, roadOverlaps: roadOverlaps, area: area,
+  return { M: M, TERRAIN_MAX: TERRAIN_MAX, terrainSet: terrainSet, isRectilinear: isRectilinear, polysOverlap: polysOverlap, roadKey: roadKey, roadOverlaps: roadOverlaps, area: area,
     makeChanges: makeChanges, applyChanges: applyChanges, summarize: summarize, countChanges: countChanges, problems: problems, check: check };
 });

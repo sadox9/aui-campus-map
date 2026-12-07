@@ -492,13 +492,20 @@
         };
         E.base = E.raw(0, 0);
         var az = (315 * Math.PI) / 180, alt = Math.PI / 4, lx = Math.sin(az) * Math.cos(alt), ly = Math.cos(az) * Math.cos(alt), lz = Math.sin(alt);
-        E.cells = [];
-        for (var r = 0; r < E.rows - 1; r++) for (var c = 0; c < E.cols - 1; c++) {
-          var zx = ((at(r, c + 1) + at(r + 1, c + 1)) - (at(r, c) + at(r + 1, c))) / (2 * E.dx);
-          var zy = ((at(r, c) + at(r, c + 1)) - (at(r + 1, c) + at(r + 1, c + 1))) / (2 * E.dy);
-          var x = E.x0 + c * E.dx, y = E.y0 - r * E.dy;
-          E.cells.push({ pts: [[x, y], [x + E.dx, y], [x + E.dx, y - E.dy], [x, y - E.dy]], c: [x + E.dx / 2, y - E.dy / 2], shade: (-zx * lx - zy * ly + lz) / Math.hypot(zx, zy, 1) });
-        }
+        E.lods = {};
+        E.cellsAt = function (k) {   // terrain cells k×k grid cells wide (built on first use)
+          if (E.lods[k]) return E.lods[k];
+          var out = [], DX = E.dx * k, DY = E.dy * k;
+          for (var r = 0; r < E.rows - 1; r += k) for (var c = 0; c < E.cols - 1; c += k) {
+            var r1 = Math.min(E.rows - 1, r + k), c1 = Math.min(E.cols - 1, c + k), w = (c1 - c) * E.dx, hgt = (r1 - r) * E.dy;
+            var zx = ((at(r, c1) + at(r1, c1)) - (at(r, c) + at(r1, c))) / (2 * w);
+            var zy = ((at(r, c) + at(r, c1)) - (at(r1, c) + at(r1, c1))) / (2 * hgt);
+            var x = E.x0 + c * E.dx, y = E.y0 - r * E.dy;
+            out.push({ pts: [[x, y], [x + w, y], [x + w, y - hgt], [x, y - hgt]], c: [x + w / 2, y - hgt / 2], shade: (-zx * lx - zy * ly + lz) / Math.hypot(zx, zy, 1) });
+          }
+          return (E.lods[k] = out);
+        };
+        E.cells = E.cellsAt(1);
         if (typeof document !== 'undefined') {
           var cv = document.createElement('canvas'); cv.width = E.cols; cv.height = E.rows;
           var cx2 = cv.getContext('2d'), img = cx2.createImageData(E.cols, E.rows);
@@ -611,12 +618,16 @@
       ctx.beginPath(); list.forEach(function (r) { if (visible(r)) addPath(r, false); }); ctx.stroke();
       ctx.setLineDash([]);
     }
+    var shadeCache = {}, shadeTheme = null;
+    function shadeLevel(lv) { if (shadeTheme !== theme) { shadeCache = {}; shadeTheme = theme; } return shadeCache[lv] || (shadeCache[lv] = shade(theme.bg, Math.max(0.55, 1 - lv / 16 * 0.45))); }
+    var stats = { ms: 0, lod: 1 };
     function onScreen(x, y, r) { var s = proj(x, y, 0); var m = r * cam.z + 150; return s[0] > -m && s[0] < W + m && s[1] > -m - 300 && s[1] < H + m; }
 
     function draw() {
       raf = 0;
       if (!dirty || destroyed) return;
       dirty = false;
+      var tDraw = performance.now();
       updateCam();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = theme.bg; ctx.fillRect(0, 0, W, H);
@@ -629,14 +640,28 @@
       var tOn = terrainOn();
 
       // Terrain surface (back to front) so hills hide what's behind them
+      var cells = null;
       if (tOn && T > 0.02) {
-        var cells = world.E.cells.filter(function (c) { return onScreen(c.c[0], c.c[1], 40); });
-        cells.sort(function (a, b) { return depth(b.c[0], b.c[1]) - depth(a.c[0], a.c[1]); });
+        // level of detail: coarser grid when cells get tiny on screen, or when too many would be visible (wide tilted views)
+        var lod = 1; while (lod < 8 && world.E.dx * lod * cam.z < 7) lod *= 2;
+        for (;;) {
+          var all = world.E.cellsAt(lod), m = 40 * lod; cells = [];
+          for (var ci = 0; ci < all.length; ci++) if (onScreen(all[ci].c[0], all[ci].c[1], m)) cells.push(all[ci]);
+          if (cells.length <= 2500 || lod >= 8) break;
+          lod *= 2;
+        }
+        stats.lod = lod; stats.cells = cells.length;
+        for (var di = 0; di < cells.length; di++) cells[di].dk = depth(cells[di].c[0], cells[di].c[1]);   // depth once per cell, not per comparison
+        cells.sort(function (a, b) { return b.dk - a.dk; });
+        // back to front (hills hide what is behind them); neighbours with the same shade go into one path → far fewer fills
+        var curLv = null, run = null, flush = function () { if (run) { ctx.fillStyle = curLv; ctx.fill(run); ctx.strokeStyle = curLv; ctx.lineWidth = 0.8; ctx.stroke(run); } };
         cells.forEach(function (cell) {
-          var d = cell.shade - 0.72;
-          ctx.fillStyle = d < 0 ? shade(theme.bg, Math.max(0.55, 1 + d * 0.9)) : theme.bg;
-          path(cell.pts, 0, null, true); ctx.fill(); ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = 0.6; ctx.stroke();
+          var d = cell.shade - 0.72, lv = d < 0 ? Math.round(-d * 0.9 / 0.45 * 16) : 0;
+          var col = lv ? shadeLevel(lv) : theme.bg;
+          if (col !== curLv) { flush(); curLv = col; run = new Path2D(); }
+          var q = cell.pts; for (var i = 0; i < 4; i++) { var sp = proj(q[i][0], q[i][1], 0); if (i) run.lineTo(sp[0], sp[1]); else run.moveTo(sp[0], sp[1]); } run.closePath();
         });
+        flush();
       }
       if (world.boundary.length) { ctx.fillStyle = theme.campus; path(world.boundary, 0, null, true); ctx.fill(); }
       if (world.townBuildings.length && cam.z > 0.35) {   // town: flat outlines only, no 3D
@@ -659,6 +684,22 @@
           }
         });
       } fillAll(world.pitches, theme.pitch); fillAll(world.parking, theme.parking);
+      if (tOn && T > 0.02 && cells) {   // 3D: light & shadow over the ground colours, so hills (and landscaping) read on campus too
+        var fade = Math.min(1, (T - 0.02) / 0.2), dk = theme === THEMES.dark;
+        var buckets = {};   // batched by shade level: a handful of fills instead of thousands
+        cells.forEach(function (cell) {
+          var d = cell.shade - 0.72, lv = d < 0 ? -Math.min(12, Math.round(-d * 1.3 / 0.5 * 12)) : Math.min(6, Math.round(Math.min(1, d * (dk ? 0.5 : 0.9) / (dk ? 0.16 : 0.28)) * 6));
+          if (!lv) return;
+          var p = buckets[lv] || (buckets[lv] = new Path2D()), q = cell.pts;
+          for (var i = 0; i < q.length; i++) { var sp = proj(q[i][0], q[i][1], 0); if (i) p.lineTo(sp[0], sp[1]); else p.moveTo(sp[0], sp[1]); }
+          p.closePath();
+        });
+        Object.keys(buckets).forEach(function (k) {
+          var lv = +k;
+          ctx.fillStyle = lv < 0 ? 'rgba(0,0,0,' + (-lv / 12 * 0.5 * fade).toFixed(3) + ')' : 'rgba(255,248,225,' + (lv / 6 * (dk ? 0.16 : 0.28) * fade).toFixed(3) + ')';
+          ctx.fill(buckets[k]);
+        });
+      }
       if (tOn && T < 0.15 && world.E.bitmap) { // flat view: smooth hillshade image, mapped with the camera's rotation/scale
         var E0 = world.E;
         var p0 = proj(E0.x0 - E0.dx / 2, E0.y0 + E0.dy / 2, 0, 0), p1 = proj(E0.x0 + E0.dx * (E0.cols - 0.5), E0.y0 + E0.dy / 2, 0, 0), p2 = proj(E0.x0 - E0.dx / 2, E0.y0 - E0.dy * (E0.rows - 0.5), 0, 0);
@@ -800,6 +841,7 @@
       var selSpot = world.spots.find(function (s) { return s.id === selectedId; });
       if (selSpot) drawPin(selSpot, r, true);
 
+      stats.ms = performance.now() - tDraw; stats.frames = (stats.frames || 0) + 1;
       if (opts.afterDraw) opts.afterDraw(ctx, api);
       if (me) {
         var mp = world.P([me.lat, me.lng]), ms = proj(mp[0], mp[1], 0);
@@ -833,7 +875,7 @@
     function resize() {
       var rect = canvas.getBoundingClientRect();
       if (rect.width < 10 || rect.height < 10) return;
-      dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
       W = rect.width; H = rect.height;
       canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
       if (!fitted) { fit(); fitted = true; focusSelected(false); }
@@ -858,7 +900,10 @@
       cam.x += xr * cb + yr * sb; cam.y += -xr * sb + yr * cb;
       clampPan(); requestDraw();
     }
+    function manual() { if (!roam) { cam.pitch = T; roam = true; } }   // city-builder controls: the first rotate/tilt takes over the camera
     function orbit(ddx, ddy) {
+      if (opts.flat) { cam.bearing += ddx * 0.006; requestDraw(); return; }
+      manual();
       cam.bearing += ddx * 0.006;
       cam.pitch = Math.min(1.35, Math.max(0, cam.pitch + ddy * 0.004));
       requestDraw();
@@ -866,14 +911,16 @@
     var pointers = new Map(), start = null, moved = 0, mode = 'pan';
     function local(e) { var r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
     canvas.style.touchAction = 'none';
-    canvas.addEventListener('contextmenu', function (e) { if (roam) e.preventDefault(); });
+    canvas.addEventListener('contextmenu', function (e) { if (roam || opts.cityControls) e.preventDefault(); });
+    canvas.addEventListener('mousedown', function (e) { if (e.button === 1) e.preventDefault(); });   // no browser auto-scroll on middle click
     canvas.addEventListener('pointerdown', function (e) {
       if (opts.pan === false) return;
       try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* some pens / touch screens / synthetic events */ }
       pointers.set(e.pointerId, local(e));
       if (pointers.size === 1) {
         start = local(e); moved = 0;
-        mode = roam && !(e.button === 2 || e.shiftKey) ? 'orbit' : 'pan';
+        mode = opts.cityControls ? (e.button === 1 || (e.button === 0 && e.altKey) ? 'orbit' : 'pan')   // middle-drag / Alt+drag rotate & tilt, left/right-drag pan
+             : roam && !(e.button === 2 || e.shiftKey) ? 'orbit' : 'pan';
       }
     });
     canvas.addEventListener('pointermove', function (e) {
@@ -905,8 +952,10 @@
     // keyboard roaming (smooth, frame-based)
     var keys = {}, keyRaf = 0, lastT = 0;
     function onKey(e) {
-      if (!roam || (e.target && /INPUT|TEXTAREA/.test(e.target.tagName))) return;
-      var k = e.key.toLowerCase();
+      if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+      if (!(roam || opts.cityControls) || opts.flat) { if (e.type === 'keydown') return; }
+      if (e.type === 'keydown' && (e.ctrlKey || e.metaKey || e.altKey)) return;
+      var k = (e.key || '').toLowerCase();
       if (!/^(w|a|s|d|q|e|r|f|arrowup|arrowdown|arrowleft|arrowright)$/.test(k)) return;
       keys[k] = e.type === 'keydown'; e.preventDefault();
       if (!keyRaf) { lastT = performance.now(); keyRaf = requestAnimationFrame(keyStep); }
@@ -918,6 +967,7 @@
       var s = (keys.d || keys.arrowright ? 1 : 0) - (keys.a || keys.arrowleft ? 1 : 0);
       if (f || s) { cam.x += (s * cb + f * sb) * speed; cam.y += (-s * sb + f * cb) * speed; clampPan(); }
       if (keys.q) cam.bearing -= 1.2 * dt; if (keys.e) cam.bearing += 1.2 * dt;
+      if (keys.r || keys.f) manual();
       if (keys.r) cam.pitch = Math.min(1.35, cam.pitch + 0.8 * dt); if (keys.f) cam.pitch = Math.max(0, cam.pitch - 0.8 * dt);
       requestDraw();
       var any = Object.keys(keys).some(function (k) { return keys[k]; });
@@ -986,8 +1036,14 @@
         requestDraw();
       },
       northUp: function () { animateTo({ bearing: 0 }, 400); },
+      orbit: function (dx, dy) { orbit(dx, dy); },
+      /** back to the automatic camera, looking straight down, north up */
+      topView: function () { if (!roam) { cam.pitch = T; roam = true; } animateTo({ bearing: 0, pitch: 0 }, 450); },
+      isManual: function () { return roam; },
+      /** last frame: draw time (ms, excluding the editor overlay), frames drawn, terrain level of detail */
+      stats: function () { return stats; },
       camera: function () { return { x: cam.x, y: cam.y, z: cam.z, bearing: cam.bearing, pitch: T, roam: roam }; },
-      reset: function () { fit(); requestDraw(); },
+      reset: function () { roam = false; fit(); requestDraw(); },
       destroy: function () {
         destroyed = true; if (ro) ro.disconnect(); if (raf) cancelAnimationFrame(raf);
         window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey);

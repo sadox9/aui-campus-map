@@ -5,142 +5,242 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>AUI Campus Map — community edition</title>
 <meta name="description" content="The open map of Al Akhawayn University in Ifrane. Explore it, improve it, and propose your changes.">
+<link rel="icon" type="image/png" href="app/img/favicon.png">
 <link rel="stylesheet" href="app/style.css?v=dev">
+<link rel="stylesheet" href="app/workspace.css?v=dev">
 <style>
-  .bar b.brand { font-weight:800; letter-spacing:-.01em; }
-  .bar .spacer { flex:1; }
-  .bar .modes { display:flex; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
-  .bar .modes button { border:0; border-radius:0; padding:6px 14px; font-weight:600; }
-  .bar .modes button.on { background:var(--accent); color:var(--bg); }
-  /* "Your work" panel */
-  .work { position:fixed; left:12px; top:64px; width:300px; z-index:12; display:none; background:rgba(15,20,26,.95); color:#e6e9ee; backdrop-filter:blur(10px);
-          border:1px solid rgba(255,255,255,.1); border-radius:14px; padding:12px 14px; box-shadow:0 12px 40px #0008; font:13px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
-  body.editing .work { display:block; }
-  .work h4 { margin:0 0 4px; font-size:14px; } .work .sum { color:#cbd2da; min-height:18px; }
-  .work .checks { margin:8px 0 2px; font-size:12px; } .work .checks .ok { color:#34d399; } .work .checks .bad { color:#fca5a5; }
+  .work h4 { display:none; } .work .sum { color:#dbe2dd; min-height:18px; }
   .work .checks li { margin:2px 0 2px 16px; cursor:pointer; } .work .checks li:hover { text-decoration:underline; }
-  .work .row { display:flex; gap:6px; margin-top:10px; flex-wrap:wrap; }
-  .work button { color:#e6e9ee; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.04); border-radius:9px; padding:7px 10px; font-weight:600; font-size:12.5px; cursor:pointer; }
-  .work button.primary { background:#0e7a52; border-color:#14a06c; color:#fff; } .work button.primary:disabled { background:rgba(255,255,255,.05); border-color:rgba(255,255,255,.1); color:#6b7480; cursor:default; }
-  .work .muted { color:#8b95a3; font-size:11.5px; margin-top:8px; }
-  .work .linkish { background:none; border:0; color:#8b95a3; text-decoration:underline; padding:0; font-weight:500; }
-  body.editing .ed-side { top:64px; }
-  /* dialogs */
-  .modal { position:fixed; inset:0; z-index:40; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,.55); }
+  .work .row { display:flex; gap:6px; flex-wrap:wrap; }
+  .modal { position:fixed; inset:0; z-index:50; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,.6); }
   .modal.show { display:flex; }
-  .modal .box { width:min(460px, 92vw); background:#11171d; color:#e6e9ee; border:1px solid rgba(255,255,255,.12); border-radius:16px; padding:20px 22px; box-shadow:0 20px 60px #000a; font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  .modal .box { width:min(460px, 92vw); color:#e6e9ee; padding:20px 22px; box-shadow:0 20px 60px #000a; font:14px/1.5 "Segoe UI",system-ui,sans-serif; max-height:90vh; overflow:auto; }
   .modal h3 { margin:0 0 6px; font-size:18px; } .modal p { color:#aab3bf; margin:6px 0; }
   .modal label { display:block; font-size:12px; font-weight:600; color:#8b95a3; margin:12px 0 4px; text-transform:uppercase; letter-spacing:.05em; }
-  .modal input, .modal textarea { width:100%; box-sizing:border-box; font:inherit; color:#fff; background:rgba(0,0,0,.35); border:1px solid rgba(255,255,255,.14); border-radius:9px; padding:9px 11px; outline:none; }
+  .modal input, .modal textarea { width:100%; box-sizing:border-box; font:inherit; color:#fff; background:rgba(0,0,0,.35); border:1px solid rgba(255,255,255,.14); border-radius:6px; padding:9px 11px; outline:none; }
   .modal textarea { min-height:80px; resize:vertical; }
-  .modal input:focus, .modal textarea:focus { border-color:#38bdf8; }
   .modal .row { display:flex; gap:8px; justify-content:flex-end; margin-top:16px; }
-  .modal button { color:#e6e9ee; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.05); border-radius:9px; padding:8px 14px; font-weight:600; cursor:pointer; }
-  .modal button.primary { background:#0e7a52; border-color:#14a06c; color:#fff; } .modal button:disabled { opacity:.5; cursor:default; }
+  .modal button { color:#e6e9ee; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.05); border-radius:6px; padding:8px 14px; font-weight:600; cursor:pointer; }
+  .modal button:disabled { opacity:.5; cursor:default; }
   .modal ol { padding-left:20px; color:#cbd2da; } .modal li { margin:4px 0; }
   .modal .err { color:#fca5a5; font-size:13px; min-height:18px; margin-top:8px; } .modal .okmsg { color:#34d399; }
 </style>
 </head>
-<body>
+<body class="dark">
 <canvas id="c"></canvas>
-<div class="bar">
-  <b class="brand">🌲 AUI Campus Map</b>
-  <div class="modes"><button id="m-explore" class="on" title="Look around the map">Explore</button><button id="edit" title="Improve the map">✏️ Edit</button></div>
-  <button id="ids" class="on" title="Show building numbers and names">Labels</button>
-  <button id="terrain" class="on" title="Elevation: hill shading + 3D relief">Terrain</button>
-  <label id="exagwrap" title="How strongly hills are raised in 3D" style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)">Relief <input id="exag" type="range" min="1" max="6" step="0.5" value="3" style="width:80px"><span id="exagv">×3</span></label>
-  <button id="dark" title="Dark mode">Dark</button>
-  <button id="flat" title="Show the whole campus">Whole campus</button>
-  <button id="roam" title="Free 3D camera: drag to rotate/tilt, right-drag to pan, WASD to move">🧭 3D</button>
-  <button id="north" title="Rotate back to north-up">⬆ North</button>
-  <button id="nogo" title="Places routes avoid: military zones, private roads (red), no-pedestrian roads (orange)">⛔ No-go zones</button>
-  <button id="route" title="Shortest route on foot or by car">↗ Route</button>
-  <button id="help" title="How to contribute">?</button>
+
+<!-- ============ menu bar ============ -->
+<div class="menubar">
+  <div class="logo"><img src="app/img/aui-logo-white.png" alt="Al Akhawayn University"><span class="lsep"></span>Campus Map</div>
+  <div class="menu" data-menu><button>File</button><div class="drop">
+    <button id="mf-save">Save my work to a file… <kbd>Ctrl+S</kbd></button>
+    <button id="mf-load">Open saved work… <kbd>Ctrl+O</kbd></button>
+    <hr><button id="mf-propose">Propose my changes…</button>
+    <hr><button id="mf-reset">Start over (discard my changes)</button>
+  </div></div>
+  <div class="menu" data-menu><button>View</button><div class="drop">
+    <button class="check" id="mv-ids">Labels</button>
+    <button class="check" id="mv-terrain">Terrain &amp; relief</button>
+    <button class="check" id="mv-nogo">No-go zones</button>
+    <button class="check" id="mv-dark">Dark map</button>
+    <hr><button id="mv-whole">Whole campus <kbd>Home</kbd></button>
+    <button id="mv-top">Top view, north up <kbd>T</kbd></button>
+    <button id="mv-3d">3D view</button>
+    <hr><button class="check on" id="mv-panels">Panels <kbd>Tab</kbd></button>
+    <button class="check" id="mv-perf">Performance overlay <kbd>`</kbd></button>
+  </div></div>
+  <div class="menu" data-menu><button>Tools</button><div class="drop">
+    <button id="mt-route">Route — walking / driving directions</button>
+    <hr><button id="mt-building">Draw a building <kbd>K</kbd></button>
+    <button id="mt-terrain">Landscaping <kbd>H</kbd></button>
+    <button id="mt-surface">Paint surfaces <kbd>L</kbd></button>
+    <button id="mt-roads">Roads &amp; paths <kbd>2</kbd></button>
+  </div></div>
+  <div class="menu" data-menu><button>Help</button><div class="drop">
+    <button id="mh-tutorial">Quick tour</button>
+    <button id="mh-about">About this project</button>
+    <button id="mh-controls">Mouse &amp; keyboard</button>
+  </div></div>
+  <div class="spacer"></div>
+  <div class="modeswitch"><button id="m-explore" class="on" title="Look around the map">Explore</button><button id="edit" title="Improve the map">Edit</button></div>
+  <button class="cta" id="top-propose" title="Send your changes to the maintainers for review">Propose</button>
 </div>
-<div class="work" id="work">
-  <h4>Your work</h4>
-  <div class="sum" id="w-sum">No changes yet</div>
-  <div class="checks" id="w-checks"></div>
-  <div class="row">
-    <button id="w-save" title="Keep a copy of your work as a file (to continue later or on another computer)">💾 Save</button>
-    <button id="w-load" title="Open work you saved before">📂 Load</button>
-    <button id="w-propose" class="primary" title="Send your changes to the map maintainers for review">✉️ Propose</button>
-  </div>
-  <div class="muted">Your work is kept in this browser automatically. <button class="linkish" id="w-reset">Start over</button></div>
-  <input type="file" id="w-file" accept=".json,.aui-map,application/json" hidden>
+
+<!-- ============ options bar ============ -->
+<div class="optbar" id="optbar">
+  <span class="tname explore-only">Explore</span>
+  <span class="sep explore-only"></span>
+  <label class="explore-only" id="exagwrap" title="How strongly hills are raised in 3D">Relief <input id="exag" type="range" min="1" max="6" step="0.5" value="3"> <b id="exagv">×3</b></label>
+  <span class="sep explore-only"></span>
+  <button class="explore-only" id="o-ids" title="Building numbers and names">Labels</button>
+  <button class="explore-only" id="o-terrain" title="Hill shading + 3D relief">Terrain</button>
+  <button class="explore-only" id="o-nogo" title="Places routes avoid: military zones, private roads (red), no-pedestrian roads (orange)">No-go zones</button>
+  <span class="sep explore-only"></span>
+  <div class="edit-only" id="ed-sel"></div>
 </div>
+
+<!-- ============ left dock: panels ============ -->
+<div class="dock" id="dock">
+  <div class="pnl" id="pnl-nav"><h4>Navigator</h4><div class="pb">
+    <div class="nav">
+      <div class="compass" id="compass" title="Click: north up"><div class="ring" id="cring"><b class="n">N</b><b class="e">E</b><b class="s">S</b><b class="w">W</b></div><div class="needle"></div></div>
+      <div class="nbtns">
+        <button id="zin" title="Zoom in">＋ Zoom</button><button id="zout" title="Zoom out">－ Zoom</button>
+        <button id="flat" title="Show the whole campus (Home)">Whole campus</button><button id="topview" title="Top view, north up (T)">Top view</button>
+        <div class="tilt"><span id="cam-read">North · top view</span><button id="tilt3d" style="padding:1px 8px" title="Tilt into 3D">3D</button></div>
+      </div>
+    </div>
+  </div></div>
+
+  <div class="pnl" id="pnl-route"><h4>Route <span>walk / car</span></h4><div class="pb">
+    <div class="rpanel" id="rpanel">
+      <h4>Route</h4>
+      <div class="seg"><button data-mode="walk" class="on">Walk</button><button data-mode="car">Car</button></div>
+      <label class="f"><span>From</span><i style="background:#fff;box-shadow:0 0 0 2px #60a5fa inset"></i><input id="rfrom" list="rplaces" placeholder="Search, or click the map"></label>
+      <label class="f"><span>To</span><i style="background:#60a5fa"></i><input id="rto" list="rplaces" placeholder="e.g. Bldg 51"></label>
+      <label class="f"><span>Using</span><select id="ralgo"></select></label>
+      <datalist id="rplaces"></datalist>
+      <div class="step" id="rstep">Pick a start and a destination (search, or click the map).</div>
+      <div id="rres"></div>
+      <div id="rbench"></div>
+      <div class="row"><button id="rbenchbtn">Compare algorithms</button><button id="rclear">Clear</button><button id="rclose">Close</button></div>
+    </div>
+  </div></div>
+
+  <div class="pnl explore-only" id="pnl-layers"><h4>Layers</h4><div class="pb">
+    <div class="lrow">Labels <button class="sw2" id="ids" title="Building numbers and names" aria-label="toggle"></button></div>
+    <div class="lrow">Terrain &amp; relief <button class="sw2" id="terrain" title="Hill shading + 3D relief" aria-label="toggle"></button></div>
+    <div class="lrow">No-go zones <button class="sw2" id="nogo" title="Places routes avoid" aria-label="toggle"></button></div>
+    <div class="lrow">Dark map <button class="sw2" id="dark" title="Dark or light map" aria-label="toggle"></button></div>
+  </div></div>
+
+  <div class="pnl explore-only" id="pnl-start"><h4>Contribute</h4><div class="pb">
+    <p class="muted" style="margin:0 0 12px">Something missing or wrong? Fix it — no account needed.</p>
+    <div class="grid2"><button class="primary" id="go-edit">Start editing</button><button id="go-tut">Tutorial</button></div>
+    <div class="muted" id="unfinished" style="margin-top:8px;display:none;color:var(--text)">Unsaved draft in this browser — press Edit to continue.</div>
+  </div></div>
+
+  <div class="pnl edit-only" id="pnl-work"><h4>Your work <span id="ed-status"></span></h4><div class="pb">
+    <div class="work" id="work">
+      <h4>Your work</h4>
+      <div class="sum" id="w-sum">No changes yet</div>
+      <div class="checks" id="w-checks"></div>
+      <div class="row grid3">
+        <button id="w-save" title="Download your work as a file">Save</button>
+        <button id="w-load" title="Open a saved file">Load</button>
+        <button id="w-propose" class="primary" title="Send your changes for review">Propose</button>
+      </div>
+      <div class="muted" style="margin-top:8px">Autosaved in this browser · <button class="linkish" id="w-reset">Start over</button></div>
+      <input type="file" id="w-file" accept=".json,.aui-map,application/json" hidden>
+    </div>
+  </div></div>
+
+  <div class="pnl edit-only" id="pnl-props"><h4>Properties</h4><div class="pb">
+    <div class="ed ed-side" id="ed-side">
+      <div class="ed-sec ed-insp" id="ed-insp"></div>
+      <div class="ed-sec">
+        <h5>Map health</h5>
+        <div id="ed-checks"></div>
+        <div class="ed-prop" id="ed-proposal" style="display:none">
+          <b>Proposal — not saved</b>
+          <div class="ed-muted"><span style="color:#facc15">Yellow</span> = your Paint roads · <span style="color:#f87171">red dashed</span> = streets they replace.</div>
+          <div class="btnrow"><button id="ed-accept" class="ok">✓ Accept &amp; save</button><button id="ed-discard">Discard</button></div>
+        </div>
+      </div>
+      <div class="ed-sec" id="ed-bsum"></div>
+      <div class="ed-sec">
+        <h5>Automatic fixes</h5>
+        <div class="ed-act">
+          <button id="ed-fixb" title="Move flagged buildings to the nearest legal spot">Fix buildings</button>
+          <button id="ed-rmfloat" title="Delete road pieces that aren’t connected">Remove disconnected</button>
+          <button id="ed-paint" class="wide" style="display:none">Roads from my Paint drawing</button>
+        </div>
+      </div>
+    </div>
+  </div></div>
+
+  <div class="pnl closed" id="pnl-help"><h4>Help</h4><div class="pb">
+    <div class="grid2"><button id="help">About</button><button id="ctl-btn">Controls</button></div>
+  </div></div>
+</div>
+
 <div id="ed-overlay"></div>
-<div class="ed ed-side" id="ed-side">
-  <div class="ed-sec">
-    <h5>Network health <span id="ed-status"></span></h5>
-    <div id="ed-checks"></div>
-    <div class="ed-prop" id="ed-proposal" style="display:none">
-      <b>Proposal — not saved</b>
-      <div class="ed-muted"><span style="color:#facc15">Yellow</span> = your Paint roads · <span style="color:#f87171">red dashed</span> = streets they replace. You can keep editing.</div>
-      <div class="btnrow"><button id="ed-accept" class="ok">✓ Accept &amp; save</button><button id="ed-discard">Discard</button></div>
+<div id="route-ov"></div>
+
+<!-- ============ bottom tool bar ============ -->
+<div class="toolbar" id="toolbar">
+  <div class="tb-label" id="tb-label">Explore</div>
+  <div class="tb-body">
+    <div class="explore">
+      <button class="bigbtn on" id="tb-inspect" title="Click buildings to see what they are"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-3 6z"/></svg>Inspect</button>
+      <button class="bigbtn" id="route" title="Shortest route on foot or by car"><svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/><path d="M8 18h6a4 4 0 0 0 0-8h-4a4 4 0 0 1 0-8h6"/></svg>Route</button>
+      <button class="bigbtn" id="tb-whole" title="Whole campus"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>Whole campus</button>
+      <button class="bigbtn" id="tb-3d" title="Tilt into 3D (or hold the middle mouse button and drag)"><svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>3D view</button>
+      <button class="bigbtn" id="tb-top" title="Top view, north up"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 8v8M9 11l3-3 3 3"/></svg>Top view</button>
+      <span class="tsep"></span><button class="bigbtn go" id="tb-edit" title="Improve the map"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>Start editing</button>
+      <div class="legend2">
+        <span><em>Drag</em> pan</span><span><em>Middle-drag</em> rotate &amp; tilt</span>
+        <span><em>Wheel</em> zoom</span><span><kbd>WASD</kbd> move · <kbd>QE</kbd> turn · <kbd>RF</kbd> tilt</span>
+      </div>
     </div>
-  </div>
-  <div class="ed-sec ed-insp" id="ed-insp"></div>
-  <div class="ed-sec" id="ed-bsum"></div>
-  <div class="ed-sec">
-    <h5>Automatic fixes</h5>
-    <div class="ed-act">
-      <button id="ed-fixb" title="Move flagged buildings to the nearest legal spot">Fix buildings</button>
-      <button id="ed-rmfloat" title="Delete road pieces that aren’t connected">Remove disconnected</button>
-      <button id="ed-paint" class="wide" style="display:none" title="Proposal from the red roads of your Paint drawing — reviewed before saving">Roads from my Paint drawing</button>
+    <div class="ed ed-dock" id="ed-dock">
+      <div class="dock-row">
+        <div class="grp"><label>Tools</label><div class="btns" id="ed-tools">
+          <button data-tool="select" title="Select & move (V)"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-3 6z"/></svg><span class="lbl">Move <kbd>V</kbd></span></button>
+          <button data-tool="bulldoze" title="Bulldoze (B) — click or drag over roads/buildings"><svg viewBox="0 0 24 24"><path d="M3 17h11v-6H8l-2 3H3zM14 13h3l4 4M5 20a2 2 0 1 0 0-.01M12 20a2 2 0 1 0 0-.01M8 11V7h4l2 4"/></svg><span class="lbl">Bulldoze <kbd>B</kbd></span></button>
+          <button data-tool="building" title="New building (K) — drag rectangles; they join into one building with right angles only"><svg viewBox="0 0 24 24"><path d="M4 20V10h6V4h10v16zM10 10v10M4 15h6M14 8h2M14 12h2M14 16h2"/></svg><span class="lbl">Building <kbd>K</kbd></span></button>
+          <button data-tool="zone" title="Building type (T) — click or drag over buildings to set their type"><svg viewBox="0 0 24 24"><path d="M4 20V9l8-5 8 5v11zM9 20v-6h6v6"/></svg><span class="lbl">Type <kbd>T</kbd></span></button>
+          <button data-tool="surface" title="Surfaces (L) — paint plaza, grass, forest, dirt… (looks only)"><svg viewBox="0 0 24 24"><path d="M4 18l5-9 4 6 3-4 4 7z"/><circle cx="17" cy="6" r="2"/></svg><span class="lbl">Surfaces <kbd>L</kbd></span></button>
+          <button data-tool="terrain" title="Landscaping (H) — raise, lower, level, soften and slope the ground"><svg viewBox="0 0 24 24"><path d="M2 19l6-9 4 5 3-3 7 7z"/><path d="M15 5v5M12.5 7.5L15 5l2.5 2.5"/></svg><span class="lbl">Landscaping <kbd>H</kbd></span></button>
+          <button data-tool="upgrade" title="Upgrade (U) — click a road to change it to the selected road type"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg><span class="lbl">Upgrade <kbd>U</kbd></span></button>
+        </div></div>
+        <div class="grp"><label>Roads</label><div class="btns">
+          <button data-tool="primary" title="Main road (1)"><span class="sw" style="background:#fff;height:9px;margin:5px 0"></span><span class="lbl">Main <kbd>1</kbd></span></button>
+          <button data-tool="street" title="Street (2)"><span class="sw" style="background:#f5f0e6"></span><span class="lbl">Street <kbd>2</kbd></span></button>
+          <button data-tool="path" title="Footpath (3)"><span class="sw" style="background:repeating-linear-gradient(90deg,#c9b48a 0 5px,transparent 5px 8px);height:3px;margin:8px 0"></span><span class="lbl">Path <kbd>3</kbd></span></button>
+        </div></div>
+        <div class="grp"><label>Mode <kbd>Tab</kbd></label><div class="btns" id="ed-modes">
+          <button data-mode="straight" title="Straight: click start, click end"><svg viewBox="0 0 24 24"><path d="M4 20L20 4"/><circle cx="4" cy="20" r="1.5"/><circle cx="20" cy="4" r="1.5"/></svg><span class="lbl">Straight</span></button>
+          <button data-mode="curved" title="Curved: click start, bend point, end"><svg viewBox="0 0 24 24"><path d="M4 20Q4 4 20 4"/><circle cx="4" cy="20" r="1.5"/><circle cx="20" cy="4" r="1.5"/></svg><span class="lbl">Curved</span></button>
+          <button data-mode="freeform" title="Freeform: each segment curves smoothly out of the previous one"><svg viewBox="0 0 24 24"><path d="M3 18c4 0 4-12 9-12s5 12 9 12"/></svg><span class="lbl">Freeform</span></button>
+        </div></div>
+        <div class="grp"><label>Options</label><div class="btns">
+          <button id="ed-snap" title="Snap to roads, junctions and 90° guides (G) — hold Alt to place freely"><svg viewBox="0 0 24 24"><path d="M6 4v7a6 6 0 0 0 12 0V4M6 8h4M14 8h4"/></svg><span class="lbl">Snap <kbd>G</kbd></span></button>
+        </div></div>
+        <div class="grp"><label>History</label><div class="btns">
+          <button id="ed-undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3"/></svg><span class="lbl">Undo</span></button>
+          <button id="ed-redo" title="Redo (Ctrl+Y)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3"/></svg><span class="lbl">Redo</span></button>
+        </div></div>
+      </div>
     </div>
   </div>
 </div>
-<div class="ed ed-dock" id="ed-dock">
-  <div class="ed-ctx" id="ed-sel"></div>
-  <div class="dock-row">
-    <div class="grp"><label>Tools</label><div class="btns" id="ed-tools">
-      <button data-tool="select" title="Select & move (V)"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 2-3 6z"/></svg><span class="lbl">Move <kbd>V</kbd></span></button>
-      <button data-tool="bulldoze" title="Bulldoze (B) — click or drag over roads/buildings"><svg viewBox="0 0 24 24"><path d="M3 17h11v-6H8l-2 3H3zM14 13h3l4 4M5 20a2 2 0 1 0 0-.01M12 20a2 2 0 1 0 0-.01M8 11V7h4l2 4"/></svg><span class="lbl">Bulldoze <kbd>B</kbd></span></button>
-      <button data-tool="upgrade" title="Upgrade (U) — click a road to change it to the selected road type"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg><span class="lbl">Upgrade <kbd>U</kbd></span></button>
-      <button data-tool="surface" title="Surfaces (L) — paint plaza, grass, forest, dirt… (looks only)"><svg viewBox="0 0 24 24"><path d="M4 18l5-9 4 6 3-4 4 7z"/><circle cx="17" cy="6" r="2"/></svg><span class="lbl">Surfaces <kbd>L</kbd></span></button>
-      <button data-tool="building" title="New building (K) — drag rectangles; they join into one building with right angles only"><svg viewBox="0 0 24 24"><path d="M4 20V10h6V4h10v16zM10 10v10M4 15h6M14 8h2M14 12h2M14 16h2"/></svg><span class="lbl">Building <kbd>K</kbd></span></button>
-      <button data-tool="zone" title="Building type (T) — click or drag over buildings to set their type"><svg viewBox="0 0 24 24"><path d="M4 20V9l8-5 8 5v11zM9 20v-6h6v6"/></svg><span class="lbl">Building type <kbd>T</kbd></span></button>
-    </div></div>
-    <div class="grp"><label>Roads</label><div class="btns">
-      <button data-tool="primary" title="Main road (1)"><span class="sw" style="background:#fff;height:9px;margin:5px 0"></span><span class="lbl">Main road <kbd>1</kbd></span></button>
-      <button data-tool="street" title="Street (2)"><span class="sw" style="background:#f5f0e6"></span><span class="lbl">Street <kbd>2</kbd></span></button>
-      <button data-tool="path" title="Footpath (3)"><span class="sw" style="background:repeating-linear-gradient(90deg,#c9b48a 0 5px,transparent 5px 8px);height:3px;margin:8px 0"></span><span class="lbl">Footpath <kbd>3</kbd></span></button>
-    </div></div>
-    <div class="grp"><label>Mode <kbd>Tab</kbd></label><div class="btns" id="ed-modes">
-      <button data-mode="straight" title="Straight: click start, click end"><svg viewBox="0 0 24 24"><path d="M4 20L20 4"/><circle cx="4" cy="20" r="1.5"/><circle cx="20" cy="4" r="1.5"/></svg><span class="lbl">Straight</span></button>
-      <button data-mode="curved" title="Curved: click start, bend point, end"><svg viewBox="0 0 24 24"><path d="M4 20Q4 4 20 4"/><circle cx="4" cy="20" r="1.5"/><circle cx="20" cy="4" r="1.5"/></svg><span class="lbl">Curved</span></button>
-      <button data-mode="freeform" title="Freeform: each segment curves smoothly out of the previous one"><svg viewBox="0 0 24 24"><path d="M3 18c4 0 4-12 9-12s5 12 9 12"/></svg><span class="lbl">Freeform</span></button>
-    </div></div>
-    <div class="grp"><label>Options</label><div class="btns">
-      <button id="ed-snap" title="Snap to roads, junctions and 90° guides (G) — hold Alt to place freely"><svg viewBox="0 0 24 24"><path d="M6 4v7a6 6 0 0 0 12 0V4M6 8h4M14 8h4"/></svg><span class="lbl">Snapping <kbd>G</kbd></span></button>
-    </div></div>
-    <div class="grp"><label>History</label><div class="btns">
-      <button id="ed-undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3"/></svg><span class="lbl">Undo</span></button>
-      <button id="ed-redo" title="Redo (Ctrl+Y)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3"/></svg><span class="lbl">Redo</span></button>
-    </div></div>
-  </div>
-</div>
+
 <div class="ed-toast" id="ed-toast"></div>
 <div class="bcard" id="bcard"></div>
 <div class="vlegend" id="vlegend"></div>
-<div id="route-ov"></div>
-<div class="rpanel" id="rpanel">
-  <h4>Route</h4>
-  <div class="seg"><button data-mode="walk" class="on">🚶 Walk</button><button data-mode="car">🚗 Car</button></div>
-  <label class="f"><span>From</span><i style="background:#fff;box-shadow:0 0 0 2px #60a5fa inset"></i><input id="rfrom" list="rplaces" placeholder="Search a place, e.g. Marché — or click the map"></label>
-  <label class="f"><span>To</span><i style="background:#60a5fa"></i><input id="rto" list="rplaces" placeholder="e.g. Bldg 51"></label>
-  <label class="f"><span>Using</span><select id="ralgo"></select></label>
-  <datalist id="rplaces"></datalist>
-  <div class="step" id="rstep">Pick a start and a destination (search, or click the map).</div>
-  <div id="rres"></div>
-  <div id="rbench"></div>
-  <div class="row"><button id="rbenchbtn">⚡ Compare algorithms</button><button id="rclear">Clear</button><button id="rclose">Close</button></div>
-</div>
 <div class="info" id="info"></div>
-<div class="hint" id="hint">Drag to pan · scroll / pinch to zoom (3D when zoomed in) · click a building</div>
+<div class="hint" id="hint"></div>
 <div class="toast" id="toast">Saved</div>
 
+<!-- ============ dialogs ============ -->
+<div class="modal" id="m-welcome"><div class="box">
+  <div class="wl-main">
+    <img class="wl-logo" src="app/img/aui-logo-white.png" alt="Al Akhawayn University">
+    <h2>The campus map, kept up to date by the people who walk it.</h2>
+    <p>An open 3D map of Al Akhawayn University. Anyone at AUI can improve it.</p>
+    <div class="wl-foot"><button id="wl-tut" class="primary">Take the tour</button><button id="wl-explore">Explore the map</button></div>
+  </div>
+  <div class="wl-side">
+    <h5>How it works</h5>
+    <ul class="wl-list">
+      <li><b>Explore</b><span>Fly around in 3D, look up buildings, get walking and driving routes.</span></li>
+      <li><b>Edit</b><span>Add buildings and paths, name halls, paint lawns, reshape the ground.</span></li>
+      <li><b>Propose</b><span>Send your changes. Maintainers review them before they go live.</span></li>
+    </ul>
+    <p class="note">No account needed. Nothing changes until a maintainer accepts it.</p>
+  </div>
+</div></div>
 <div class="modal" id="m-propose"><div class="box">
   <h3>Propose your changes</h3>
   <p id="p-sum"></p>
@@ -154,248 +254,56 @@
   <div class="row"><button id="p-cancel">Cancel</button><button id="p-send" class="primary">Send proposal</button></div>
 </div></div>
 <div class="modal" id="m-done"><div class="box">
-  <h3 class="okmsg">Thank you! 🎉</h3>
+  <h3 class="okmsg">Proposal sent</h3>
   <p id="d-msg"></p>
-  <p>The map maintainers will review it. Once accepted, it appears on the map for everyone.</p>
-  <div class="row"><a id="d-link" target="_blank" rel="noopener" style="color:#7dd3fc;margin-right:auto;align-self:center">See your proposal</a><button id="d-ok" class="primary">Done</button></div>
+  <p>It goes live once a maintainer accepts it.</p>
+  <div class="row"><a id="d-link" target="_blank" rel="noopener" style="color:#e8c55a;margin-right:auto;align-self:center">See your proposal</a><button id="d-ok" class="primary">Done</button></div>
 </div></div>
 <div class="modal" id="m-help"><div class="box">
-  <h3>Help improve the campus map</h3>
-  <p>This map belongs to the AUI community. Anyone can improve it — no account needed.</p>
+  <h3>How contributing works</h3>
   <ol>
-    <li>Press <b>✏️ Edit</b>.</li>
-    <li>Use the tools at the bottom: <b>Building</b> (draw buildings with squares), <b>Surfaces</b> (grass, plazas, parking…), roads and paths, names and types.</li>
-    <li>Your work is kept in this browser. <b>💾 Save</b> downloads it as a file, <b>📂 Load</b> opens it again.</li>
-    <li>When you're happy, press <b>✉️ Propose</b>. The maintainers review every proposal before it goes on the map.</li>
+    <li>Press <b>Edit</b> and pick a tool in the bottom bar.</li>
+    <li>Your work autosaves in this browser. <b>Save</b> downloads it, <b>Load</b> reopens it.</li>
+    <li>Press <b>Propose</b>. A maintainer reviews it before it goes live.</li>
   </ol>
-  <p style="font-size:12.5px">Rules: only the campus can be edited · buildings are made of squares/rectangles (you can rotate them) · roads may not overlap · painted areas never overlap. The editor checks this for you.</p>
-  <div class="row"><button id="h-ok" class="primary">Got it</button></div>
+  <table class="ctl">
+    <tr><td>Buildings</td><td>Squares and rectangles only; rotate freely</td></tr>
+    <tr><td>Roads</td><td>May not overlap; nothing may sit on them</td></tr>
+    <tr><td>Surfaces</td><td>Never overlap</td></tr>
+    <tr><td>Landscaping</td><td>Campus only, ±30 m at most</td></tr>
+  </table>
+  <div class="row"><button id="h-overview">Overview</button><button id="h-ok" class="primary">Done</button></div>
 </div></div>
+<div class="modal" id="m-controls"><div class="box">
+  <h3>Mouse &amp; keyboard</h3>
+  <table class="ctl">
+    <tr><td>Left or right drag</td><td>Pan (Explore) · use the tool (Edit)</td></tr>
+    <tr><td>Middle drag · Alt + drag</td><td>Rotate and tilt</td></tr>
+    <tr><td>Wheel</td><td>Zoom</td></tr>
+    <tr><td><kbd>W A S D</kbd> · arrows</td><td>Move</td></tr>
+    <tr><td><kbd>Q</kbd> <kbd>E</kbd> · <kbd>R</kbd> <kbd>F</kbd></td><td>Turn · tilt</td></tr>
+    <tr><td><kbd>Home</kbd> · <kbd>T</kbd> · <kbd>Tab</kbd></td><td>Whole campus · top view · panels</td></tr>
+    <tr><td><kbd>Ctrl Z</kbd> · <kbd>Ctrl Y</kbd></td><td>Undo · redo</td></tr>
+    <tr><td>Landscaping</td><td><kbd>1</kbd>–<kbd>4</kbd> brush · <kbd>[ ]</kbd> size · <kbd>, .</kbd> strength</td></tr>
+  </table>
+  <div class="row"><button id="c-ok" class="primary">Close</button></div>
+</div></div>
+
+<!-- ============ tutorial ============ -->
+<div class="tut-shade" id="tut-shade"></div>
+<div class="tut" id="tut">
+  <div class="th"><b id="tut-title"></b><span id="tut-count"></span></div>
+  <div class="bar2"><i id="tut-prog"></i></div>
+  <div class="tb" id="tut-body"></div>
+  <div class="tf"><button class="skip" id="tut-quit">End tour</button><button id="tut-back">Back</button><button class="next" id="tut-next">Next</button></div>
+</div>
 
 <script src="app/vendor/polygon-clipping.umd.min.js?v=dev"></script>
 <script src="app/rules.js?v=dev"></script>
 <script src="app/config.js?v=dev"></script>
 <script src="app/renderer.js?v=dev"></script>
 <script src="app/backend.js?v=dev"></script>
-<script>
-(function () {
-  var view = null, data = null;
-  var state = { roam: false, showIds: true, terrain: true, exag: 3, nogo: false, dark: matchMedia('(prefers-color-scheme: dark)').matches };
-  var $ = function (id) { return document.getElementById(id); };
-
-  function info(id, what) {
-    if (what !== 'building') return;
-    var b = data.buildings.find(function (x) { return x.id === id; }), el = $('info');
-    el.innerHTML = '';
-    var h = document.createElement('h3'); h.textContent = b.number && b.name ? b.number + ' · ' + b.name : b.name || (b.number ? 'Building ' + b.number : 'Unnamed building'); el.appendChild(h);
-    var t = (window.campusBuildingTypes || []).filter(function (x) { return x.id === b.kind; })[0];
-    [['Type', t ? t.label : b.kind], ['Floors', b.levels || 2], ['Footprint', (b.areaM2 || '—') + ' m²']].forEach(function (r) { var d = document.createElement('div'); d.innerHTML = '<span class="k"></span> <code></code>'; d.firstChild.textContent = r[0] + ':'; d.lastChild.textContent = r[1]; el.appendChild(d); });
-    var btn = document.createElement('button'); btn.textContent = '✏️ Improve this building'; btn.style.marginTop = '10px';
-    btn.onclick = function () { el.style.display = 'none'; startEdit().then(function () { window.CampusEditor.selectBuildingById(id); }); };
-    el.appendChild(btn); el.style.display = 'block';
-  }
-  function mount() {
-    if (view) view.destroy();
-    var c = $('c'), fresh = c.cloneNode(); c.replaceWith(fresh);
-    view = window.mountCampus3D(fresh, data, { dark: state.dark, showIds: state.showIds, terrain: state.terrain, exaggeration: state.exag, showRestricted: state.nogo, onSelect: info,
-      afterDraw: function (ctx, api) { if (window.CampusEditor) window.CampusEditor.render(ctx, api); } });
-    window.__view = view;
-    if (state.roam) view.setRoam(true);
-  }
-  function load() { return window.CampusBackend.loadData().then(function (d) { data = d; mount(); }); }
-  function sync() {
-    document.body.classList.toggle('dark', state.dark);
-    $('ids').classList.toggle('on', state.showIds); $('terrain').classList.toggle('on', state.terrain); $('dark').classList.toggle('on', state.dark); $('nogo').classList.toggle('on', state.nogo);
-    $('exagwrap').style.display = state.terrain ? 'flex' : 'none';
-  }
-  $('ids').onclick = function () { state.showIds = !state.showIds; sync(); view.setOptions({ showIds: state.showIds }); };
-  $('terrain').onclick = function () { state.terrain = !state.terrain; sync(); view.setOptions({ terrain: state.terrain }); };
-  $('exag').oninput = function () { state.exag = +this.value; $('exagv').textContent = '×' + this.value; view.setOptions({ exaggeration: state.exag }); };
-  $('dark').onclick = function () { state.dark = !state.dark; sync(); view.setDark(state.dark); };
-  $('nogo').onclick = function () { state.nogo = !state.nogo; sync(); view.setOptions({ showRestricted: state.nogo }); };
-  $('flat').onclick = function () { view.reset(); };
-  $('north').onclick = function () { view.northUp(); };
-  window.setRoam = function (on) { state.roam = on; $('roam').classList.toggle('on', on); view.setRoam(on); };
-  $('roam').onclick = function () { window.setRoam(!state.roam); };
-  document.querySelectorAll('button').forEach(function (b) { b.addEventListener('click', function () { b.blur(); }); });
-
-  // ---------- Explore / Edit ----------
-  function startEdit() {
-    var ed = window.CampusEditor;
-    if (ed.active) return Promise.resolve();
-    if (document.body.classList.contains('routing')) $('route').click();
-    if (state.roam) window.setRoam(false);
-    $('info').style.display = 'none';
-    return ed.start().then(function () { $('edit').classList.add('on'); $('m-explore').classList.remove('on'); refreshWork(); });
-  }
-  function stopEdit() {
-    var ed = window.CampusEditor; if (!ed.active) return;
-    ed.stop(); $('edit').classList.remove('on'); $('m-explore').classList.add('on');
-    load();   // show the map with your work applied
-  }
-  $('edit').onclick = function () {
-    if (innerWidth < 900 && !window.__smallNoted) { window.__smallNoted = true; $('toast').textContent = 'Tip: editing works best on a computer (mouse + keyboard). Exploring works everywhere.'; $('toast').classList.add('show'); setTimeout(function () { $('toast').classList.remove('show'); }, 4500); }
-    startEdit();
-  };
-  $('m-explore').onclick = function () { stopEdit(); };
-  $('help').onclick = function () { $('m-help').classList.add('show'); };
-  $('h-ok').onclick = function () { $('m-help').classList.remove('show'); try { localStorage.setItem('aui-campus-map:seen-help', '1'); } catch (e) {} };
-
-  // ---------- Your work: summary, checks, Save / Load / Propose ----------
-  var B = window.CampusBackend;
-  function refreshWork() {
-    var n = B.count(), probs = n ? B.problems() : [];
-    $('w-sum').textContent = n ? B.summary() : 'No changes yet — pick a tool at the bottom to start.';
-    var c = $('w-checks'); c.innerHTML = '';
-    if (n) {
-      if (!probs.length) { c.innerHTML = '<span class="ok">✓ Follows all the map rules</span>'; }
-      else {
-        var s = document.createElement('span'); s.className = 'bad'; s.textContent = '✗ Fix before proposing:'; c.appendChild(s);
-        var ul = document.createElement('ul'); ul.style.margin = '4px 0'; ul.style.padding = '0';
-        probs.slice(0, 6).forEach(function (p) { var li = document.createElement('li'); li.className = 'bad'; li.textContent = p.message; li.title = 'Show me'; li.onclick = function () { if (p.where) { var s0 = view.toScreen(p.where[0], p.where[1]); view.panBy(innerWidth / 2 - s0[0], innerHeight / 2 - s0[1]); } }; ul.appendChild(li); });
-        c.appendChild(ul);
-      }
-    }
-    $('w-propose').disabled = !n || probs.length > 0;
-    $('w-save').disabled = !n;
-  }
-  B.onChange(function () { clearTimeout(refreshWork.t); refreshWork.t = setTimeout(refreshWork, 250); });
-  $('w-save').onclick = function () {
-    var blob = new Blob([B.exportFile()], { type: 'application/json' }), a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = 'aui-campus-map-' + new Date().toISOString().slice(0, 10) + '.json'; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
-  };
-  $('w-load').onclick = function () { $('w-file').click(); };
-  $('w-file').onchange = function () {
-    var f = this.files && this.files[0]; if (!f) return; this.value = '';
-    f.text().then(function (t) { B.importFile(t); return window.CampusEditor.reload(); }).then(function () { refreshWork(); })
-      .catch(function (e) { alertBox('Could not open that file: ' + e.message); });
-  };
-  $('w-reset').onclick = function () {
-    if (!B.count()) return;
-    if (!confirm('Start over? This removes all your changes from this browser (files you saved are kept).')) return;
-    B.discard(); window.CampusEditor.reload().then(refreshWork);
-  };
-  function alertBox(msg) { $('p-err').textContent = ''; $('d-msg').textContent = msg; $('d-link').style.display = 'none'; $('m-done').querySelector('h3').textContent = 'Hmm…'; $('m-done').classList.add('show'); }
-  $('w-propose').onclick = function () { $('p-sum').textContent = B.summary() + '.'; $('p-err').textContent = ''; $('m-propose').classList.add('show'); setTimeout(function () { $('p-title').focus(); }, 50); };
-  $('p-cancel').onclick = function () { $('m-propose').classList.remove('show'); };
-  $('p-send').onclick = function () {
-    var title = $('p-title').value.trim();
-    if (title.length < 4) { $('p-err').textContent = 'Please describe what you changed (a few words).'; return; }
-    $('p-send').disabled = true; $('p-err').textContent = 'Sending…';
-    B.propose({ title: title, note: $('p-note').value.trim(), name: $('p-name').value.trim() }).then(function (r) {
-      $('m-propose').classList.remove('show');
-      $('m-done').querySelector('h3').textContent = 'Thank you! 🎉';
-      $('d-msg').textContent = 'Your proposal #' + r.number + ' was sent.';
-      $('d-link').style.display = r.url ? '' : 'none'; if (r.url) $('d-link').href = r.url;
-      $('m-done').classList.add('show');
-      B.discard(); window.CampusEditor.reload().then(refreshWork);
-    }).catch(function (e) { $('p-err').textContent = e.message; }).then(function () { $('p-send').disabled = false; });
-  };
-  $('d-ok').onclick = function () { $('m-done').classList.remove('show'); };
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') document.querySelectorAll('.modal.show').forEach(function (m) { m.classList.remove('show'); }); });
-
-  // ---------- Route: shortest path on the road network (walk / car) ----------
-  var route = { a: null, b: null, mode: 'walk', algo: 'ch' };
-  // places you can search: town places, campus buildings (number / name), meetup spots
-  function routePlaces() {
-    var out = [], seen = {};
-    var add = function (label, lat, lng) { if (!label || seen[label]) return; seen[label] = 1; out.push({ label: label, lat: lat, lng: lng }); };
-    (data.buildings || []).forEach(function (b) {
-      var lat = 0, lng = 0; b.ring.forEach(function (p) { lat += p[0]; lng += p[1]; }); lat /= b.ring.length; lng /= b.ring.length;
-      if (b.number) add('Bldg ' + b.number + (b.name ? ' · ' + b.name : ''), lat, lng);
-      if (b.name) add(b.name + (b.number ? ' (Bldg ' + b.number + ')' : ''), lat, lng);
-    });
-    (data.spots || []).forEach(function (sp) { add(sp.name, sp.lat, sp.lng); });
-    (data.places || []).forEach(function (p) { add(p.name, p.lat, p.lng); });
-    return out;
-  }
-  var placeList = [];
-  function fillPlaces() {
-    placeList = routePlaces(); var dl = $('rplaces'); dl.innerHTML = '';
-    placeList.forEach(function (p) { var o = document.createElement('option'); o.value = p.label; dl.appendChild(o); });
-    var sel = $('ralgo'); sel.innerHTML = '';
-    var L = window.campusRouter ? window.campusRouter.algorithms : {};
-    Object.keys(L).reverse().forEach(function (k) { var o = document.createElement('option'); o.value = k; o.textContent = L[k] + (k === 'ch' ? ' — fastest' : ''); sel.appendChild(o); });
-    sel.value = route.algo;
-  }
-  function pickPlace(input, which) {
-    var v = input.value.trim().toLowerCase(); if (!v) return;
-    var p = placeList.filter(function (x) { return x.label.toLowerCase() === v; })[0] || placeList.filter(function (x) { return x.label.toLowerCase().indexOf(v) >= 0; })[0];
-    if (!p) { $('rstep').textContent = 'No place called “' + input.value + '”.'; return; }
-    input.value = p.label; route[which] = { lat: p.lat, lng: p.lng, label: p.label }; routeStep();
-  }
-  function routeStep() {
-    var st = $('rstep'), res = $('rres'); $('rbench').innerHTML = '';
-    if (!route.a) { st.textContent = 'Pick a start (search, or click the map).'; res.innerHTML = ''; view.setRoute(null); return; }
-    if (!route.b) { st.textContent = 'Now pick the destination.'; res.innerHTML = ''; view.setRoute([[route.a.lat, route.a.lng], [route.a.lat, route.a.lng]]); return; }
-    var t0 = performance.now(), r = window.campusRouter.route(data, route.a, route.b, route.mode, route.algo), ms = performance.now() - t0;
-    if (!r) { st.textContent = 'No route found between these points' + (route.mode === 'car' ? ' by car.' : '.'); res.innerHTML = ''; view.setRoute(null); return; }
-    view.setRoute(r.coords);
-    var km = r.meters >= 1000 ? (r.meters / 1000).toFixed(1) + ' km' : r.meters + ' m';
-    res.innerHTML = '<div class="res"></div><div class="meta"></div>'; res.firstChild.textContent = r.minutes + ' min ';
-    var sm = document.createElement('small'); sm.textContent = '· ' + km + (route.mode === 'car' ? ' by car' : ' on foot') + (r.climb >= 3 ? ' · ↑ ' + r.climb + ' m climb' : ''); res.firstChild.appendChild(sm);
-    res.lastChild.textContent = window.campusRouter.algorithms[r.algo] + ' · ' + r.settled + ' junctions explored · ' + (ms < 1 ? (ms * 1000).toFixed(0) + ' µs' : ms.toFixed(1) + ' ms');
-    st.textContent = 'Click the map to start a new route, or search new places.';
-  }
-  function bench() {
-    if (!route.a || !route.b) { $('rstep').textContent = 'Pick a start and a destination first.'; return; }
-    var r = window.campusRouter.benchmark(data, route.a, route.b, route.mode); if (!r) return;
-    var max = Math.max.apply(null, r.results.map(function (x) { return x.ms; })), best = Math.min.apply(null, r.results.map(function (x) { return x.ms; }));
-    var fmt = function (ms) { return ms < 1 ? (ms * 1000).toFixed(0) + ' µs' : ms.toFixed(2) + ' ms'; };
-    var html = '<table><tr><td></td><td class="n">per route</td><td class="n">explored</td><td class="n">length</td></tr>';
-    r.results.slice().sort(function (x, y) { return x.ms - y.ms; }).forEach(function (x) {
-      html += '<tr class="' + (x.ms === best ? 'win' : '') + '"><td>' + x.label.replace(/ \(.*\)/, '') + '<div class="rbar" style="width:' + Math.max(4, 100 * x.ms / max).toFixed(0) + '%"></div></td><td class="n">' + fmt(x.ms) + '</td><td class="n">' + x.settled + '</td><td class="n">' + (x.meters == null ? '—' : x.meters + ' m') + '</td></tr>';
-    });
-    html += '</table><div class="note">Each algorithm ran ≥ 60 ms worth of times on this route; all find the same length. Contraction Hierarchies (used by OSRM/GraphHopper) prepares the ' + r.nodes + '-junction network once (' + r.chPrepMs.toFixed(0) + ' ms, ' + r.chShortcuts + ' shortcuts) — then each route only explores a few dozen junctions.</div>';
-    $('rbench').innerHTML = '<div class="bench">' + html + '</div>';
-  }
-  $('rfrom').addEventListener('change', function () { pickPlace(this, 'a'); });
-  $('rto').addEventListener('change', function () { pickPlace(this, 'b'); });
-  ['rfrom', 'rto'].forEach(function (id) { $(id).addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') pickPlace(this, id === 'rfrom' ? 'a' : 'b'); }); });
-  $('ralgo').addEventListener('change', function () { route.algo = this.value; routeStep(); });
-  $('rbenchbtn').onclick = bench;
-  function setRouting(on) {
-    document.body.classList.toggle('routing', on); $('route').classList.toggle('on', on);
-    if (on) {
-      if (window.CampusEditor && window.CampusEditor.active) $('m-explore').click();
-      if (document.body.classList.contains('drawing')) $('draw').click();
-      if (state.roam) window.setRoam(false);
-      route.a = route.b = null; $('rfrom').value = ''; $('rto').value = ''; fillPlaces(); routeStep();
-      setTimeout(function () { window.campusRouter.prepare(data); }, 30);   // one-off Contraction Hierarchies preparation
-    } else { view.setRoute(null); }
-  }
-  $('route').onclick = function () { setRouting(!document.body.classList.contains('routing')); };
-  $('rclose').onclick = function () { setRouting(false); };
-  $('rclear').onclick = function () { route.a = route.b = null; $('rfrom').value = ''; $('rto').value = ''; routeStep(); };
-  document.querySelectorAll('#rpanel [data-mode]').forEach(function (b) { b.onclick = function () {
-    route.mode = b.dataset.mode; document.querySelectorAll('#rpanel [data-mode]').forEach(function (x) { x.classList.toggle('on', x === b); }); routeStep(); }; });
-  (function () {   // click = place a point, drag = pan, wheel = zoom
-    var ov = $('route-ov'), down = null;
-    ov.addEventListener('pointerdown', function (e) { down = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false }; ov.setPointerCapture(e.pointerId); });
-    ov.addEventListener('pointermove', function (e) {
-      if (!down) return;
-      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) down.moved = true;
-      if (down.moved) { view.panBy(e.clientX - down.lx, e.clientY - down.ly); down.lx = e.clientX; down.ly = e.clientY; }
-    });
-    ov.addEventListener('pointerup', function (e) {
-      if (!down) return; var d = down; down = null; if (d.moved) return;
-      var p = view.toLatLng(e.clientX, e.clientY);
-      if (!route.a || route.b) { route.a = p; route.b = null; $('rfrom').value = '📍 point on the map'; $('rto').value = ''; } else { route.b = p; $('rto').value = '📍 point on the map'; }
-      routeStep();
-    });
-    ov.addEventListener('wheel', function (e) { e.preventDefault(); view.zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
-    window.addEventListener('keydown', function (e) { if (e.key === 'Escape' && document.body.classList.contains('routing')) setRouting(false); });
-  })();
-
-
-  sync();
-  load().then(function () {
-    try { if (!localStorage.getItem('aui-campus-map:seen-help')) $('m-help').classList.add('show'); } catch (e) {}
-    if (B.count()) $('hint').textContent = 'You have unfinished work — press ✏️ Edit to continue.';
-  }).catch(function (e) { document.body.textContent = 'Could not load the map: ' + e.message; });
-})();
-</script>
+<script src="app/workspace.js?v=dev"></script>
 <script src="app/editor.js?v=dev"></script>
 </body>
 </html>

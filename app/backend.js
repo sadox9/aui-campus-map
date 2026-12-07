@@ -15,7 +15,7 @@ window.CampusBackend = (function () {
   function load() {
     loaded = loaded || Promise.all(['data/campus-map.json', 'data/campus-buildings.json', 'data/campus-boundary.json', 'data/campus-elevation.json'].map(getJson)).then(function (r) {
       mapJson = r[0];
-      base = { network: r[0].network, buildings: r[1].buildings, surfaces: r[0].surfaces || [], boundary: r[2].boundary };
+      base = { network: r[0].network, buildings: r[1].buildings, surfaces: r[0].surfaces || [], boundary: r[2].boundary, elevation: r[3] };
       extras = { elevation: r[3] };
       try { var d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); if (d && d.format === 1) changes = d; } catch (e) { /* no draft */ }
       return base;
@@ -91,15 +91,15 @@ window.CampusBackend = (function () {
     loadData: function () {
       return load().then(function () {
         var d = current();
-        return Object.assign({}, mapJson, { center: CENTER, boundary: base.boundary, buildings: d.buildings, network: d.network, surfaces: d.surfaces, elevation: extras.elevation, spots: [] });
+        return Object.assign({}, mapJson, { center: CENTER, boundary: base.boundary, buildings: d.buildings, network: d.network, surfaces: d.surfaces, elevation: d.elevation, spots: [] });
       });
     },
     /** editor document: { network, buildings, surfaces } with your draft applied */
-    loadDoc: function () { return load().then(function () { var d = current(); return { network: d.network, buildings: d.buildings, surfaces: d.surfaces }; }); },
+    loadDoc: function () { return load().then(function () { var d = current(); return { network: d.network, buildings: d.buildings, surfaces: d.surfaces, elevation: d.elevation }; }); },
     /** called by the editor after every change: keep only what differs from the official map */
     saveDoc: function (doc) {
       return load().then(function () {
-        changes = R.makeChanges(base, { network: doc.network, buildings: doc.buildings, surfaces: doc.surfaces || [] });
+        changes = R.makeChanges(base, { network: doc.network, buildings: doc.buildings, surfaces: doc.surfaces || [], elevation: doc.elevation || base.elevation });
         if (R.countChanges(changes)) localStorage.setItem(DRAFT_KEY, JSON.stringify(changes)); else localStorage.removeItem(DRAFT_KEY);
         emit();
         return { ok: true, saved: 'browser' };
@@ -126,7 +126,12 @@ window.CampusBackend = (function () {
       return fetch(CFG.relayUrl.replace(/\/$/, '') + '/propose', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: meta.title, note: meta.note || '', name: meta.name || '', changes: changes, summary: R.summarize(changes, base) }),
-      }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Could not send the proposal'); return j; }); });
+      }).then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Could not send the proposal'); return j; }); }, function () {
+        // the browser blocked or could not reach the relay (offline, or a page the relay does not accept proposals from)
+        var live = /.github.io$/.test(location.hostname);
+        throw new Error(live ? 'Could not reach the proposal service — check your connection and try again. Your work is safe in this browser.'
+          : 'Proposals can only be sent from the published map (sadox9.github.io/aui-campus-map). Save your work, open it there with Load, and propose from there.');
+      });
     },
   };
 })();
