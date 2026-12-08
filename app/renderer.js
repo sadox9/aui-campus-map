@@ -438,7 +438,8 @@
 
   window.mountCampus3D = function (canvas, data, opts) {
     opts = opts || {};
-    var ctx = canvas.getContext('2d');
+    var mctx = canvas.getContext('2d'), ctx = mctx;
+    var cache = document.createElement('canvas'), cctx = cache.getContext('2d'), version = 0, lastKey = '';   // frame cache
     var theme = THEMES[opts.dark ? 'dark' : 'light'];
     var selectedId = opts.selectedId || null;
     var me = null;
@@ -505,9 +506,9 @@
           }
           return (E.lods[k] = out);
         };
-        E.cells = E.cellsAt(1);
-        if (typeof document !== 'undefined') {
-          var cv = document.createElement('canvas'); cv.width = E.cols; cv.height = E.rows;
+        E.makeBitmap = function () {   // flat-view hill shading image (also rebuilt after landscaping)
+          if (typeof document === 'undefined') return;
+          var cv = E.bitmap || document.createElement('canvas'); cv.width = E.cols; cv.height = E.rows;
           var cx2 = cv.getContext('2d'), img = cx2.createImageData(E.cols, E.rows);
           for (var rr = 0; rr < E.rows; rr++) for (var cc = 0; cc < E.cols; cc++) {
             var gx = (at(rr, cc + 1) - at(rr, cc - 1)) / (2 * E.dx), gy = (at(rr - 1, cc) - at(rr + 1, cc)) / (2 * E.dy);
@@ -515,10 +516,11 @@
             if (sh < 0) { img.data[o + 3] = Math.min(255, -sh * 420); } else { img.data[o] = 255; img.data[o + 1] = 250; img.data[o + 2] = 235; img.data[o + 3] = Math.min(255, sh * 260); }
           }
           cx2.putImageData(img, 0, 0); E.bitmap = cv;
-        }
+        };
+        E.makeBitmap();
         w.E = E;
       }
-      w.buildings.forEach(function (b) {
+      w.computeBases = function () { w.buildings.forEach(function (b) {
         if (!w.E) { b.base = 0; return; }
         var hi = w.E.raw(b.c[0], b.c[1]);
         for (var i = 0; i < b.pts.length; i++) {   // corners and edge midpoints
@@ -526,7 +528,8 @@
           hi = Math.max(hi, w.E.raw(p[0], p[1]), w.E.raw((p[0] + q[0]) / 2, (p[1] + q[1]) / 2));
         }
         b.base = hi - w.E.base;
-      });
+      }); };
+      w.computeBases();
       var xs = [], ys = [];
       (w.boundary.length ? w.boundary : [].concat.apply([], w.buildings.map(function (b) { return b.pts; }))).forEach(function (p) { xs.push(p[0]); ys.push(p[1]); });
       w.bounds = xs.length ? [Math.min.apply(null, xs), Math.min.apply(null, ys), Math.max.apply(null, xs), Math.max.apply(null, ys)] : [-300, -300, 300, 300];
@@ -644,6 +647,10 @@
       dirty = false;
       var tDraw = performance.now();
       updateCam();
+      // redraw the map only if the camera or the data changed; otherwise reuse the cached frame (editor overlays, brush, hover)
+      var key = cam.x + '|' + cam.y + '|' + cam.z + '|' + cam.bearing + '|' + T + '|' + W + '|' + H + '|' + dpr + '|' + version, needBase = key !== lastKey;
+      if (needBase) {
+      lastKey = key; ctx = cctx;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = theme.bg; ctx.fillRect(0, 0, W, H);
       if (T > 0.6) { // a hint of sky at the horizon when looking far
@@ -868,7 +875,10 @@
       var selSpot = world.spots.find(function (s) { return s.id === selectedId; });
       if (selSpot) drawPin(selSpot, r, true);
 
-      stats.ms = performance.now() - tDraw; stats.frames = (stats.frames || 0) + 1;
+      }
+      ctx = mctx;
+      mctx.setTransform(1, 0, 0, 1, 0, 0); mctx.drawImage(cache, 0, 0); mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      stats.cached = !needBase; stats.ms = performance.now() - tDraw; stats.frames = (stats.frames || 0) + 1;
       if (opts.afterDraw) opts.afterDraw(ctx, api);
       if (me) {
         var mp = world.P([me.lat, me.lng]), ms = proj(mp[0], mp[1], 0);
@@ -895,6 +905,7 @@
         ctx.fillStyle = theme.label; ctx.textBaseline = 'middle'; ctx.fillText(s.name, X, by + 11);
       }
     }
+    function invalidate() { version++; requestDraw(); }
     function requestDraw() { dirty = true; if (!raf) raf = requestAnimationFrame(draw); }
 
     // ---------- size ----------
@@ -905,6 +916,7 @@
       dpr = Math.min(window.devicePixelRatio || 1, 2);
       W = rect.width; H = rect.height;
       canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+      cache.width = canvas.width; cache.height = canvas.height; lastKey = '';
       if (!fitted) { fit(); fitted = true; focusSelected(false); }
       requestDraw();
     }
@@ -1006,7 +1018,7 @@
       updateCam();
       var r = Math.max(7, Math.min(13, 5 + cam.z * 1.4)) * 1.6, best = null, bd = Infinity;
       world.spots.forEach(function (s) { var p = proj(s.x, s.y, 0), d = Math.min(Math.hypot(p[0] - X, p[1] - r * 2.3 - Y), Math.hypot(p[0] - X, p[1] - r - Y)); if (d < r * 1.4 && d < bd) { bd = d; best = s; } });
-      if (best) { selectedId = best.id; requestDraw(); if (opts.onSelect) opts.onSelect(best.id, 'spot'); return; }
+      if (best) { selectedId = best.id; invalidate(); if (opts.onSelect) opts.onSelect(best.id, 'spot'); return; }
       var bs = world.buildings.slice().sort(function (a, b) { return depth(a.c[0], a.c[1]) - depth(b.c[0], b.c[1]); }); // nearest first
       for (var i = 0; i < bs.length; i++) {
         var b = bs[i], bz = terrainOn() ? b.base * exag() : 0;
@@ -1050,14 +1062,16 @@
       redraw: function () { requestDraw(); },
       zoomAt: function (f, X, Y) { zoomAt(f, X, Y); },
       panBy: function (dx, dy) { panBy(dx, dy); },
-      setData: function (d) { var r = world && world.route; world = build(d); world.route = r; requestDraw(); },
+      setData: function (d) { var r = world && world.route; world = build(d); world.route = r; invalidate(); },
+      /** landscaping: the elevation grid was edited in place — refresh only what depends on it */
+      refreshTerrain: function () { var E = world.E; if (!E) return; E.lods = {}; E.makeBitmap(); world.computeBases(); invalidate(); },
       /** draw a route: [[lat, lng], …] or null */
-      setRoute: function (coords) { world.route = coords && coords.length > 1 ? coords.map(world.P) : null; requestDraw(); },
-      select: function (id) { selectedId = id; focusSelected(true); requestDraw(); },
-      setMe: function (p) { me = p; requestDraw(); },
-      setDark: function (dark) { theme = THEMES[dark ? 'dark' : 'light']; requestDraw(); },
+      setRoute: function (coords) { world.route = coords && coords.length > 1 ? coords.map(world.P) : null; invalidate(); },
+      select: function (id) { selectedId = id; focusSelected(true); invalidate(); },
+      setMe: function (p) { me = p; invalidate(); },
+      setDark: function (dark) { theme = THEMES[dark ? 'dark' : 'light']; invalidate(); },
       zoom: function (f) { zoomAt(f, W / 2, H / 2); },
-      setOptions: function (o) { for (var k in o) opts[k] = o[k]; requestDraw(); },
+      setOptions: function (o) { for (var k in o) opts[k] = o[k]; invalidate(); },
       /** free 3D camera on/off; entering roam starts from a nice oblique view */
       setRoam: function (on) {
         roam = !!on;

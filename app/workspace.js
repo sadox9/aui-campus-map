@@ -4,6 +4,15 @@
  */
 (function () {
   'use strict';
+  // ---------- "map not available" screen: without the map there is nothing else to show ----------
+  function showUnavailable(err) {
+    if (window.console) console.error('Map not available:', err);
+    var el = document.getElementById('unavailable'); if (!el) return;
+    document.body.classList.add('map-down'); el.style.display = 'flex';
+    var d = document.getElementById('ua-detail'); if (d) d.textContent = navigator.onLine === false ? 'You seem to be offline.' : '';
+    var b = document.getElementById('ua-retry'); if (b) b.onclick = function () { location.reload(); };
+  }
+  if (!window.CampusBackend || !window.mountCampus3D || !window.CampusRules) { document.addEventListener('DOMContentLoaded', function () { showUnavailable(new Error('scripts missing')); }); showUnavailable(new Error('scripts missing')); return; }
   var view = null, data = null;
   var state = { showIds: true, terrain: true, exag: 3, nogo: false, dark: true };
   var $ = function (id) { return document.getElementById(id); };
@@ -440,5 +449,5 @@
   load().then(function () {
     refreshWork();
     if (LS.get('aui-campus-map:seen-welcome') !== '2') show('m-welcome');
-  }).catch(function (e) { document.body.textContent = 'Could not load the map: ' + e.message; });
+  }).catch(function (e) { showUnavailable(e); });
 })();

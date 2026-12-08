@@ -249,3 +249,14 @@ input[type=range]::-moz-range-thumb { width: 12px; height: 12px; background: var
 input[type=range]:hover::-webkit-slider-thumb, input[type=range]:focus-visible::-webkit-slider-thumb { background: #fff; outline: 2px solid var(--accent-hi); outline-offset: 0; }
 input[type=range]:hover::-moz-range-thumb, input[type=range]:focus-visible::-moz-range-thumb { background: #fff; outline: 2px solid var(--accent-hi); }
 input[type=range]::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--accent-hi) var(--fill, 0%), var(--line-2) var(--fill, 0%)); }
+
+/* map not available */
+#unavailable { position: fixed; inset: 0; z-index: 100; display: none; align-items: center; justify-content: center; background: var(--bg); }
+body.map-down > *:not(#unavailable):not(script) { display: none !important; }
+.ua-box { max-width: 440px; padding: var(--s5); }
+.ua-box img { height: 48px; margin-bottom: 32px; opacity: .9; }
+.ua-box h1 { font: 400 30px/1.15 var(--serif); letter-spacing: -.015em; margin: 0 0 var(--s3); color: var(--text); }
+.ua-box p { margin: 0; color: var(--muted); font-size: 14px; }
+.ua-box .ua-detail { margin-top: var(--s2); color: var(--faint); font-size: 12.5px; min-height: 1em; }
+.ua-box button { margin-top: var(--s5); font: 600 13px var(--sans); color: #fff; background: var(--accent); border: 1px solid var(--accent); border-radius: var(--r); padding: 9px var(--s4); cursor: pointer; }
+.ua-box button:hover { background: var(--accent-hi); }

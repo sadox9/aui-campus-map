@@ -10,16 +10,42 @@ window.CampusBackend = (function () {
   var DRAFT_KEY = 'aui-campus-map:draft:v1';
   var R = window.CampusRules, PC = window.polygonClipping;
   var loaded = null, base = null, mapJson = null, extras = null, changes = null, listeners = [];
+  // ---------- background thread: diff + rule checks off the main thread ----------
+  var worker = null, jobs = {}, jobId = 0, lastProblems = [], pendingSave = null, saving = false;
+  function startWorker() {
+    if (typeof Worker === 'undefined') return;
+    try {
+      var rs = [].slice.call(document.scripts).filter(function (s) { return /rules\.js/.test(s.src); })[0], v = rs && (rs.src.split('v=')[1] || '');
+      worker = new Worker('app/check-worker.js' + (v ? '?v=' + v : ''));
+      worker.onmessage = function (e) { var j = jobs[e.data.id]; delete jobs[e.data.id]; if (j) (e.data.error ? j.reject(new Error(e.data.error)) : j.resolve(e.data)); };
+      worker.onerror = function () { worker = null; };   // fall back to the main thread
+      worker.postMessage({ type: 'base', base: base });
+    } catch (e) { worker = null; }
+  }
+  function ask(msg) { return new Promise(function (resolve, reject) { msg.id = ++jobId; jobs[msg.id] = { resolve: resolve, reject: reject }; worker.postMessage(msg); }); }
+  function recheck() {   // after Load / Start over / page load with a draft
+    if (!worker) { lastProblems = changes && R.countChanges(changes) ? R.check(base, changes) : []; emit(); return Promise.resolve(); }
+    return ask({ type: 'check', changes: changes }).then(function (r) { lastProblems = r.problems; emit(); });
+  }
 
-  function getJson(p) { return fetch(p, { cache: 'no-cache' }).then(function (r) { if (!r.ok) throw new Error(p + ': ' + r.status); return r.json(); }); }
+  function getJson(p) {   // gives up after 20 s so a hanging server shows the "not available" screen instead of an endless wait
+    var ctl = typeof AbortController !== 'undefined' ? new AbortController() : null, t = ctl && setTimeout(function () { ctl.abort(); }, 20000);
+    return fetch(p, { cache: 'no-cache', signal: ctl ? ctl.signal : undefined }).then(function (r) {
+      if (!r.ok) throw new Error(p + ': ' + r.status);
+      return r.json();
+    }).then(function (j) { clearTimeout(t); if (!j || typeof j !== 'object') throw new Error(p + ': empty'); return j; }, function (e) { clearTimeout(t); throw e; });
+  }
   function load() {
     loaded = loaded || Promise.all(['data/campus-map.json', 'data/campus-buildings.json', 'data/campus-boundary.json', 'data/campus-elevation.json'].map(getJson)).then(function (r) {
       mapJson = r[0];
       base = { network: r[0].network, buildings: r[1].buildings, surfaces: r[0].surfaces || [], boundary: r[2].boundary, elevation: r[3] };
       extras = { elevation: r[3] };
       try { var d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); if (d && d.format === 1) changes = d; } catch (e) { /* no draft */ }
+      startWorker();
+      if (changes) recheck();
       return base;
     });
+    loaded.catch(function () { loaded = null; });
     return loaded;
   }
   // always a COPY: the editor changes its document in place, the official map must never change
@@ -99,10 +125,22 @@ window.CampusBackend = (function () {
     /** called by the editor after every change: keep only what differs from the official map */
     saveDoc: function (doc) {
       return load().then(function () {
-        changes = R.makeChanges(base, { network: doc.network, buildings: doc.buildings, surfaces: doc.surfaces || [], elevation: doc.elevation || base.elevation });
-        if (R.countChanges(changes)) localStorage.setItem(DRAFT_KEY, JSON.stringify(changes)); else localStorage.removeItem(DRAFT_KEY);
-        emit();
-        return { ok: true, saved: 'browser' };
+        var edited = { network: doc.network, buildings: doc.buildings, surfaces: doc.surfaces || [], elevation: doc.elevation || base.elevation };
+        var store = function () { if (R.countChanges(changes)) localStorage.setItem(DRAFT_KEY, JSON.stringify(changes)); else localStorage.removeItem(DRAFT_KEY); emit(); };
+        if (!worker) {
+          changes = R.makeChanges(base, edited); lastProblems = R.countChanges(changes) ? R.check(base, changes) : []; store();
+          return { ok: true, saved: 'browser' };
+        }
+        // one save at a time; if more edits arrive meanwhile, only the newest is sent next
+        return new Promise(function (resolve, reject) {
+          pendingSave = { doc: edited, resolve: resolve, reject: reject };
+          (function next() {
+            if (saving || !pendingSave) return;
+            var job = pendingSave; pendingSave = null; saving = true;
+            ask({ type: 'save', doc: job.doc }).then(function (r) { changes = r.changes; lastProblems = r.problems; store(); job.resolve({ ok: true, saved: 'browser' }); },
+              function (err) { job.reject(err); }).then(function () { saving = false; next(); });
+          })();
+        });
       });
     },
     surfaceOp: function (req) { return Promise.resolve().then(function () { return surfaceOp(req); }); },
@@ -111,14 +149,15 @@ window.CampusBackend = (function () {
     onChange: function (f) { listeners.push(f); },
     summary: function () { return R.summarize(changes, base); },
     count: function () { return R.countChanges(changes); },
-    problems: function () { return changes && R.countChanges(changes) ? R.check(base, changes) : []; },
-    discard: function () { changes = null; localStorage.removeItem(DRAFT_KEY); emit(); },
+    /** problems your work would create (worked out in the background after each change) */
+    problems: function () { return changes && R.countChanges(changes) ? lastProblems : []; },
+    discard: function () { changes = null; lastProblems = []; localStorage.removeItem(DRAFT_KEY); emit(); },
     /** your work as a file (to continue later or on another computer) */
     exportFile: function () { return JSON.stringify(Object.assign({ app: 'aui-campus-map' }, changes || R.makeChanges(base, base)), null, 1); },
     importFile: function (text) {
       var d = JSON.parse(text);
       if (d.format !== 1 || !d.ops) throw new Error('This is not an AUI campus map file.');
-      changes = d; localStorage.setItem(DRAFT_KEY, JSON.stringify(d)); emit();
+      changes = d; localStorage.setItem(DRAFT_KEY, JSON.stringify(d)); emit(); recheck();
     },
     /** send your work for review — returns { number, url } */
     propose: function (meta) {

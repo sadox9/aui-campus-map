@@ -80,7 +80,7 @@
   function terrainTick(now) {
     var st = TR.stroke; if (!st || !E.active) return;
     var dt = Math.min(0.05, (now - st.t) / 1000); st.t = now;
-    if (TR.hover && brush(TR.hover, dt, st.lower)) { st.moved = true; if (now - (st.drawn || 0) > 50) { st.drawn = now; window.__view.setData(payload()); } }
+    if (TR.hover && brush(TR.hover, dt, st.lower)) { st.moved = true; if (now - (st.drawn || 0) > 33) { st.drawn = now; window.__view.refreshTerrain(); } }   // terrain only, not the whole map
     requestAnimationFrame(terrainTick);
   }
   function terrainDown(e, p) {
@@ -505,14 +505,33 @@
     var others = doc.buildings.filter(function (o) { return o !== b && polysOverlap(small, shrink(o._poly || bPoly(o), 0.4)); });
     return { roads: roads, buildings: others };
   }
+  // validation is incremental: road checks only when the roads changed, building checks only when buildings or roads did
+  var vc = { doc: null, roads: null, blds: null, overl: [], floating: [], onRoad: [], clash: [] };
+  function roadSig() {
+    var out = new Array(doc.edges.length);
+    for (var i = 0; i < doc.edges.length; i++) { var e = doc.edges[i], na = doc.nodes[e.a], nb = doc.nodes[e.b];
+      out[i] = e.kind + (na ? na.lat + ',' + na.lng : e.a) + '>' + (nb ? nb.lat + ',' + nb.lng : e.b) + (e.smooth ? 's' : '') + e.mid.join(';'); }
+    return out.join('|');
+  }
+  function bldSig() { return doc.buildings.map(function (b) { return b.id + ':' + b.ring.join(';'); }).join('|'); }
   function validate() {
-    doc.edges.forEach(function (e) { e._line = edgeLine(e); });
-    doc.buildings.forEach(function (b) { b._poly = bPoly(b); });
-    buildGrid();
-    var overl = doc.edges.filter(function (e) { return !isTown(e) && edgeOverlaps(e, doc.edges); });
-    var comp = components(), floating = doc.edges.filter(function (e) { return !isTown(e) && comp.find(e.a) !== comp.main; });
-    var onRoad = [], clash = [];
-    doc.buildings.forEach(function (b) { var pr = buildingProblems(b, b._poly); if (pr.roads.length) onRoad.push(b); if (pr.buildings.length) clash.push(b); });
+    var rs = roadSig(), roadsChanged = vc.doc !== doc || rs !== vc.roads;
+    if (roadsChanged) {
+      doc.edges.forEach(function (e) { e._line = edgeLine(e); });
+      buildGrid();
+      vc.overl = doc.edges.filter(function (e) { return !isTown(e) && edgeOverlaps(e, doc.edges); });
+      var comp = components(); vc.floating = doc.edges.filter(function (e) { return !isTown(e) && comp.find(e.a) !== comp.main; });
+      vc.roads = rs;
+    }
+    var bsig = bldSig();
+    if (roadsChanged || bsig !== vc.blds) {
+      doc.buildings.forEach(function (b) { b._poly = bPoly(b); });
+      vc.onRoad = []; vc.clash = [];
+      doc.buildings.forEach(function (b) { var pr = buildingProblems(b, b._poly); if (pr.roads.length) vc.onRoad.push(b); if (pr.buildings.length) vc.clash.push(b); });
+      vc.blds = bsig;
+    }
+    vc.doc = doc;
+    var overl = vc.overl, floating = vc.floating, onRoad = vc.onRoad, clash = vc.clash;
     lastValidation = { overlaps: overl, floating: floating, onRoad: onRoad, clash: clash,
       summary: { overlaps: overl.length, disconnected: floating.length, buildingsOnRoads: onRoad.map(function (b) { return b.id; }), buildingsOverlapping: clash.map(function (b) { return b.id; }) } };
     renderPanel();

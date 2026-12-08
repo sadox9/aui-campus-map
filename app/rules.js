@@ -187,8 +187,8 @@
     return out;
   }
   /** problems the change CREATES (problems already in the map are not the contributor's fault) + change-only rules */
-  function check(base, changes) {
-    var before = new Set(problems(base).map(function (p) { return p.key; }));
+  function check(base, changes, beforeKeys) {
+    var before = beforeKeys || new Set(problems(base).map(function (p) { return p.key; }));
     var res = applyChanges(base, changes), after = problems(res.data);
     var out = after.filter(function (p) { return !before.has(p.key); });
     var campus = (base.boundary || []).map(M);
