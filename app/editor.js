@@ -74,6 +74,7 @@
       nh = Math.max(g.orig[i] - MAX, Math.min(g.orig[i] + MAX, nh));
       if (Math.abs(nh - h) > 1e-4) { H[i] = nh; moved = true; }
     }
+    if (moved) terrainVer++;   // contour lines need recomputing
     if (blocked && !TR.warned) { TR.warned = true; toast('Only the campus can be landscaped — the brush stops at the edge.', true); }
     return moved;
   }
@@ -914,7 +915,7 @@
     v.floating.forEach(function (e) { strokeLine(edgeLine(e), 'rgba(249,115,22,0.95)', 6, [6, 4]); });
     v.onRoad.concat(v.clash).forEach(function (b) { fillPoly(bPoly(b), 'rgba(239,68,68,0.35)', '#ef4444'); });
     // junction dots: when zoomed in, or for the selected road
-    var showAll = api.metersPerPixel() < 0.7;
+    var showAll = tool !== 'terrain' && api.metersPerPixel() < 0.7;   // junction dots are not needed while landscaping
     var selNodes = sel && sel.type === 'edge' ? [sel.e.a, sel.e.b] : [];
     Object.keys(doc.nodes).forEach(function (id) {
       if (!showAll && selNodes.indexOf(id) < 0) return;
@@ -1027,13 +1028,20 @@
         acc -= L;
       }
     };
-    if (mpp < 3) doc.edges.forEach(function (e) { if (e.oneway && e.kind !== 'path') arrows(edgeLine(e), sel && sel.type === 'edge' && sel.e === e ? '#ffffff' : 'rgba(95,179,124,0.95)'); });
+    if (mpp < 3 && tool !== 'terrain') doc.edges.forEach(function (e) { if (e.oneway && e.kind !== 'path') arrows(edgeLine(e), sel && sel.type === 'edge' && sel.e === e ? '#ffffff' : 'rgba(95,179,124,0.95)'); });
     if (draft && roadDir === 'one' && draft.kind !== 'path') { try { draftSegments().forEach(function (sg) { arrows(sg.line, 'rgba(255,255,255,0.9)'); }); } catch (_) { /* draft not ready */ } }
     if (tool === 'terrain') drawTerrainTool(ctx, S, api);
     ctx.restore();
   };
+  var contourCache = { key: '', minor: null, major: null }, terrainVer = 0;
   function drawTerrainTool(ctx, S, api) {
     var g = tGrid(); if (!g) return; var ev = g.ev, H = ev.grid;
+    var cm = window.__view.camera(), ckey = [cm.x, cm.y, cm.z, cm.bearing, cm.pitch, innerWidth, innerHeight, terrainVer].join('|');
+    if (ckey === contourCache.key && contourCache.ev === ev) {   // camera and ground unchanged: reuse the contour lines
+      ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(220,222,218,0.16)'; ctx.stroke(contourCache.minor);
+      ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(220,222,218,0.42)'; ctx.stroke(contourCache.major);
+      return drawBrush(ctx, S, api, g);
+    }
     // contour lines every 2 m (every 10 m stronger) — marching squares over the visible cells
     var sm = function (x, y) { var q = toLL(x, y); return api.toScreen(q[0], q[1]); };
     var tl = mAt(0, 0), br = mAt(innerWidth, innerHeight), tr2 = mAt(innerWidth, 0), bl = mAt(0, innerHeight);
@@ -1053,6 +1061,11 @@
     }
     ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(220,222,218,0.16)'; ctx.stroke(minor);
     ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(220,222,218,0.42)'; ctx.stroke(major);
+    contourCache = { key: ckey, ev: ev, minor: minor, major: major };
+    drawBrush(ctx, S, api, g);
+  }
+  function drawBrush(ctx, S, api, g) {
+    var ev = g.ev, H = ev.grid;
     if (TR.slopeA) { var a0 = S(TR.slopeA.m); ctx.fillStyle = '#5fb37c'; ctx.beginPath(); ctx.arc(a0[0], a0[1], 6, 0, 7); ctx.fill();
       if (TR.hover) { var h0 = S(TR.hover); ctx.setLineDash([6, 5]); ctx.strokeStyle = '#5fb37c'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(a0[0], a0[1]); ctx.lineTo(h0[0], h0[1]); ctx.stroke(); ctx.setLineDash([]); } }
     if (!TR.hover) return;

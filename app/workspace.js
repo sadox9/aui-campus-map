@@ -58,13 +58,13 @@
     if (!perf.on) return;
     var now = performance.now(), st = view.stats();
     perf.times.push(now); while (perf.times.length && perf.times[0] < now - 1000) perf.times.shift();
-    perf.lastCalls = perf.calls; perf.calls = 0; perf.ms = st.ms + overlayMs; perf.lod = st.lod;
+    perf.lastCalls = perf.calls; perf.calls = 0; if (!st.cached) perf.ms = st.ms + overlayMs; perf.lod = st.lod; perf.q = st.quality;
   }
   function perfTick() {
     if (!perf.on) return;
     var now = performance.now(); while (perf.times.length && perf.times[0] < now - 1000) perf.times.shift();
     var idle = !perf.times.length || now - perf.times[perf.times.length - 1] > 250;
-    perf.el.innerHTML = '<b>' + (idle ? 'idle' : perf.times.length + ' fps') + '</b><span>renders</span><i>on demand</i><span>capacity</span><i>' + (perf.ms ? Math.min(240, Math.round(1000 / Math.max(perf.ms, 0.1))) + ' fps' : '—') + '</i><span>frame</span><i>' + (perf.ms || 0).toFixed(1) + ' ms</i><span>draw calls</span><i>' + perf.lastCalls + '</i><span>terrain</span><i>' + (perf.lod ? '×' + perf.lod : '—') + '</i>';
+    perf.el.innerHTML = '<b>' + (idle ? 'idle' : perf.times.length + ' fps') + '</b><span>renders</span><i>on demand</i><span>capacity</span><i>' + (perf.ms ? Math.min(240, Math.round(1000 / Math.max(perf.ms, 0.1))) + ' fps' : '—') + '</i><span>frame</span><i>' + (perf.ms || 0).toFixed(1) + ' ms</i><span>draw calls</span><i>' + perf.lastCalls + '</i><span>terrain</span><i>' + (perf.lod ? '×' + perf.lod : '—') + '</i><span>detail</span><i>' + ['full', 'high', 'medium', 'low'][perf.q || 0] + '</i>';
     perf.el.className = 'perf' + (perf.ms > 16.7 ? ' slow' : '');
     setTimeout(perfTick, 250);
   }

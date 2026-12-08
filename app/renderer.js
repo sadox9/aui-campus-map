@@ -638,7 +638,25 @@
     }
     var shadeCache = {}, shadeTheme = null;
     function shadeLevel(lv) { if (shadeTheme !== theme) { shadeCache = {}; shadeTheme = theme; } return shadeCache[lv] || (shadeCache[lv] = shade(theme.bg, Math.max(0.55, 1 - lv / 16 * 0.45))); }
-    var stats = { ms: 0, lod: 1 };
+    var stats = { ms: 0, lod: 1, quality: 0 };
+    // adaptive quality (slow computers): the renderer watches its own frame time and steps detail down / up
+    var QUALITY = [
+      { maxCells: 2500, overlay: true, shadows: true, scale: 1 },      // full
+      { maxCells: 1200, overlay: true, shadows: true, scale: 1 },
+      { maxCells: 700, overlay: false, shadows: false, scale: 0.85 },
+      { maxCells: 400, overlay: false, shadows: false, scale: 0.7 },   // weakest machines
+    ];
+    var qLevel = opts.quality != null ? opts.quality : 0, qAuto = opts.quality == null, qEma = 0, qCount = 0, Q = QUALITY[qLevel];
+    function adaptQuality(ms) {
+      if (!qAuto) return;
+      qEma = qEma ? qEma * 0.85 + ms * 0.15 : ms; qCount++;
+      if (qCount < 12) return;   // decide every dozen full frames, with hysteresis
+      var next = qLevel;
+      if (qEma > 22 && qLevel < QUALITY.length - 1) next = qLevel + 1;
+      else if (qEma < 7 && qLevel > 0) next = qLevel - 1;
+      qCount = 0;
+      if (next !== qLevel) { qLevel = next; Q = QUALITY[qLevel]; stats.quality = qLevel; qEma = 0; resize(); }
+    }
     function onScreen(x, y, r) { var s = proj(x, y, 0); var m = r * cam.z + 150; return s[0] > -m && s[0] < W + m && s[1] > -m - 300 && s[1] < H + m; }
 
     function draw() {
@@ -669,7 +687,7 @@
         for (;;) {
           var all = world.E.cellsAt(lod), m = 40 * lod; cells = [];
           for (var ci = 0; ci < all.length; ci++) if (onScreen(all[ci].c[0], all[ci].c[1], m)) cells.push(all[ci]);
-          if (cells.length <= 2500 || lod >= 8) break;
+          if (cells.length <= Q.maxCells || lod >= 8) break;
           lod *= 2;
         }
         stats.lod = lod; stats.cells = cells.length;
@@ -706,7 +724,7 @@
           }
         });
       } fillAll(world.pitches, theme.pitch); fillAll(world.parking, theme.parking);
-      if (tOn && T > 0.02 && cells) {   // 3D: light & shadow over the ground colours, so hills (and landscaping) read on campus too
+      if (tOn && T > 0.02 && cells && Q.overlay) {   // 3D: light & shadow over the ground colours, so hills (and landscaping) read on campus too
         var fade = Math.min(1, (T - 0.02) / 0.2), dk = theme === THEMES.dark;
         var buckets = {};   // batched by shade level: a handful of fills instead of thousands
         cells.forEach(function (cell) {
@@ -785,7 +803,7 @@
       // Buildings, far to near
       var bs = world.buildings.filter(function (b) { return onScreen(b.c[0], b.c[1], 80); });
       bs.sort(function (a, b) { return depth(b.c[0], b.c[1]) - depth(a.c[0], a.c[1]); });
-      if (T > 0.02) {
+      if (T > 0.02 && Q.shadows) {
         ctx.fillStyle = theme.shadow;
         bs.forEach(function (b) {
           var bz = tOn ? b.base * exag() : 0;
@@ -879,6 +897,7 @@
       ctx = mctx;
       mctx.setTransform(1, 0, 0, 1, 0, 0); mctx.drawImage(cache, 0, 0); mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       stats.cached = !needBase; stats.ms = performance.now() - tDraw; stats.frames = (stats.frames || 0) + 1;
+      if (needBase && T > 0.02) adaptQuality(stats.ms);   // only 3D frames say anything about the machine
       if (opts.afterDraw) opts.afterDraw(ctx, api);
       if (me) {
         var mp = world.P([me.lat, me.lng]), ms = proj(mp[0], mp[1], 0);
@@ -913,7 +932,7 @@
     function resize() {
       var rect = canvas.getBoundingClientRect();
       if (rect.width < 10 || rect.height < 10) return;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, 2) * Q.scale;   // lower internal resolution on the weakest machines
       W = rect.width; H = rect.height;
       canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
       cache.width = canvas.width; cache.height = canvas.height; lastKey = '';
@@ -1085,6 +1104,8 @@
       isManual: function () { return roam; },
       /** last frame: draw time (ms, excluding the editor overlay), frames drawn, terrain level of detail */
       stats: function () { return stats; },
+      /** 'auto' (default) or a fixed level 0 (full) … 3 (lightest) */
+      setQuality: function (q) { qAuto = q === 'auto'; if (!qAuto) { qLevel = Math.max(0, Math.min(QUALITY.length - 1, q)); Q = QUALITY[qLevel]; stats.quality = qLevel; } resize(); },
       camera: function () { return { x: cam.x, y: cam.y, z: cam.z, bearing: cam.bearing, pitch: T, roam: roam }; },
       reset: function () { roam = false; fit(); requestDraw(); },
       destroy: function () {
