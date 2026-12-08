@@ -1119,7 +1119,7 @@
         + '<span class="k">Size <input type="range" class="tr-size" min="12" max="160" step="2" value="' + TR.size + '"> <b class="tr-sv">' + TR.size + ' m</b> ' + kbd('[ ]') + '</span>'
         + '<span class="k">Strength <input type="range" class="tr-str" min="0.1" max="1" step="0.1" value="' + TR.strength + '"> <b class="tr-tv">' + Math.round(TR.strength * 100) + '%</b> ' + kbd(', .') + '</span>'
         + hintHtml([[kbd('Middle-drag'), 'rotate & tilt'], [kbd('WASD QE RF'), 'camera']]) + hintHtml(TR.mode === 'shift' ? [[kbd('Hold left'), 'raise'], [kbd('Hold right'), 'lower']] : TR.mode === 'slope' ? [[kbd('Click'), TR.slopeA ? 'start set ✓ — hold to brush the ramp' : 'set the start point'], [kbd('Shift+click'), 'move the start']] : [[kbd('Hold left'), TR.mode === 'level' ? 'flatten to the starting height' : 'smooth']]);
-    else if (tool === 'upgrade') t = '<b>Upgrade → ' + KIND_NAME[roadKind] + '</b>' + hintHtml([[kbd('Click'), 'change road type'], [kbd('1 2 3'), 'pick type'], [kbd('Right-click'), 'exit tool']]);
+    else if (tool === 'upgrade') t = '<b>Upgrade → ' + KIND_NAME[roadKind] + '</b>' + hintHtml([[kbd('Click'), 'change road type'], [kbd('Right-click'), 'downgrade a road one step'], [kbd('1 2 3'), 'pick type'], [kbd('Esc'), 'exit tool']]);
     else if (!sel) t = '<b>Move</b>' + hintHtml([[kbd('Click'), 'select road, junction or building'], [kbd('Drag'), 'move / bend'], [kbd('W A S D'), 'pan'], [kbd('Wheel'), 'zoom']]);
     else if (sel.type === 'surface') t = '<b>' + stypeOf(sel.s.type).label + '</b>' + hintHtml([[kbd('Drag'), 'move'], [kbd('Drag corner'), 'reshape'], [kbd('Drag +'), 'add a corner'], [kbd('Click corner + Del'), 'delete corner'], [kbd('Right-click corner'), 'delete corner'], [kbd('Del'), sel.corner >= 0 ? 'delete corner' : 'delete surface']]);
     else if (sel.type === 'node') t = '<b>Junction</b>' + hintHtml([[kbd('Drag'), 'move'], ['drop on a junction/road', 'connects'], [kbd('Del'), 'remove'], [kbd('Right-click'), 'deselect']]);
@@ -1349,6 +1349,16 @@
   }
   function downButtons(e, p) {
     var v = window.__view;
+    if (e.button === 2 && tool === 'upgrade') {   // upgrade tool: right-click a road = downgrade it one step (main road → street → footpath)
+      var tg = hoverTarget(p);
+      if (tg && tg.type === 'edge') {
+        var down = { primary: 'street', street: 'path' }[tg.e.kind];
+        if (!down) return toast('A footpath is already the smallest road.', true);
+        snapshot(); tg.e.kind = down; if (down === 'path') delete tg.e.oneway;
+        return changed('Downgraded to ' + KIND_NAME[down].toLowerCase());
+      }
+      return stepBack();
+    }
     if (e.button === 2) { var ci = cornerAt(p); if (ci >= 0) return deleteCorner(ci); stepBack(); return; }                                          // right-click = step back / deselect / leave tool
     if (e.button !== 0) return;
     capture(e);

@@ -146,7 +146,7 @@
     var maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048;
     var tv = gl.createBuffer(), ti = gl.createBuffer(), tCount = 0, tVerts = null, tE = null;
     var tex = gl.createTexture(), box = [0, 0, 1], hasTex = false;
-    var bv = gl.createBuffer(), bCount = 0, lv = gl.createBuffer(), lCount = 0;
+    var bv = gl.createBuffer(), bCount = 0, lv = gl.createBuffer(), lCount = 0, rv = gl.createBuffer(), rCount = 0;
     function common(P, p) {
       gl.uniform2f(P.u.cam, p.x, p.y); gl.uniform2f(P.u.rot, p.cb, p.sb); gl.uniform1f(P.u.z, p.z); gl.uniform1f(P.u.K, p.K); gl.uniform1f(P.u.T, p.T);
       gl.uniform1f(P.u.ex, p.ex); gl.uniform1f(P.u.base, p.base); gl.uniform1f(P.u.W, p.W); gl.uniform1f(P.u.H, p.H);
@@ -204,6 +204,58 @@
         gl.bindBuffer(gl.ARRAY_BUFFER, bv); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.DYNAMIC_DRAW); bCount = v.length / 7;
         gl.bindBuffer(gl.ARRAY_BUFFER, lv); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(ln), gl.DYNAMIC_DRAW); lCount = ln.length / 7;
       },
+      /**
+       * roads & paths as slightly raised strips that follow the terrain, with darker curb sides (a little depth instead of
+       * paint on the ground). groups: [{ lines, width, lift, top:[r,g,b], side:[r,g,b], dash }]; only inside the terrain area.
+       */
+      uploadRoads: function (groups, E) {
+        var v = [], X0 = E.x0, X1 = E.x0 + (E.cols - 1) * E.dx, Y1 = E.y0, Y0 = E.y0 - (E.rows - 1) * E.dy;
+        var inside = function (p) { return p[0] > X0 + 2 && p[0] < X1 - 2 && p[1] > Y0 + 2 && p[1] < Y1 - 2; };
+        var push = function (x, y, h, extra, col) { v.push(x, y, h, extra, col[0], col[1], col[2]); };
+        var strip = function (pts, w, lift, top, side) {   // one continuous strip (resampled every ~6 m so it never cuts through a bump)
+          var P = [];
+          for (var i = 0; i < pts.length - 1; i++) { var a = pts[i], b = pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / 6));
+            for (var k = 0; k < n; k++) P.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); }
+          P.push(pts[pts.length - 1]);
+          if (P.length < 2) return;
+          var Lp = [], Rp = [], hw = w / 2;
+          for (i = 0; i < P.length; i++) {
+            var pa = P[Math.max(0, i - 1)], pb = P[Math.min(P.length - 1, i + 1)], dx = pb[0] - pa[0], dy = pb[1] - pa[1], L2 = Math.hypot(dx, dy) || 1;
+            var nx = -dy / L2, ny = dx / L2;
+            Lp.push([P[i][0] + nx * hw, P[i][1] + ny * hw]); Rp.push([P[i][0] - nx * hw, P[i][1] - ny * hw]);
+          }
+          for (i = 0; i < P.length - 1; i++) {
+            var l1 = Lp[i], l2 = Lp[i + 1], r1 = Rp[i], r2 = Rp[i + 1];
+            var hl1 = E.raw(l1[0], l1[1]), hl2 = E.raw(l2[0], l2[1]), hr1 = E.raw(r1[0], r1[1]), hr2 = E.raw(r2[0], r2[1]);
+            push(l1[0], l1[1], hl1, lift, top); push(r1[0], r1[1], hr1, lift, top); push(r2[0], r2[1], hr2, lift, top);
+            push(l1[0], l1[1], hl1, lift, top); push(r2[0], r2[1], hr2, lift, top); push(l2[0], l2[1], hl2, lift, top);
+            // curbs: both sides, from the ground up to the surface
+            push(l1[0], l1[1], hl1, 0, side); push(l2[0], l2[1], hl2, 0, side); push(l2[0], l2[1], hl2, lift, side);
+            push(l1[0], l1[1], hl1, 0, side); push(l2[0], l2[1], hl2, lift, side); push(l1[0], l1[1], hl1, lift, side);
+            push(r1[0], r1[1], hr1, 0, side); push(r2[0], r2[1], hr2, lift, side); push(r2[0], r2[1], hr2, 0, side);
+            push(r1[0], r1[1], hr1, 0, side); push(r1[0], r1[1], hr1, lift, side); push(r2[0], r2[1], hr2, lift, side);
+          }
+        };
+        groups.forEach(function (gp) {
+          gp.lines.forEach(function (line) {
+            // keep only the parts inside the terrain area
+            var runs = [], cur = [];
+            line.forEach(function (p) { if (inside(p)) cur.push(p); else { if (cur.length > 1) runs.push(cur); cur = []; } });
+            if (cur.length > 1) runs.push(cur);
+            runs.forEach(function (run) {
+              if (!gp.dash) return strip(run, gp.width, gp.lift, gp.top, gp.side);
+              var on = true, left = gp.dash, seg = [run[0]];   // footpaths: short raised dashes
+              for (var i = 1; i < run.length; i++) {
+                var a = run[i - 1], b = run[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]), t = 0;
+                while (L - t > left) { t += left; var q = [a[0] + (b[0] - a[0]) * t / L, a[1] + (b[1] - a[1]) * t / L]; if (on) { seg.push(q); strip(seg, gp.width, gp.lift, gp.top, gp.side); } seg = [q]; on = !on; left = gp.dash; }
+                left -= L - t; if (on) seg.push(b); else seg = [b];
+              }
+              if (on && seg.length > 1) strip(seg, gp.width, gp.lift, gp.top, gp.side);
+            });
+          });
+        });
+        gl.bindBuffer(gl.ARRAY_BUFFER, rv); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.DYNAMIC_DRAW); rCount = v.length / 7;
+      },
       resize: function (w, h) { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } },
       clear: function () { gl.viewport(0, 0, c.width, c.height); gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); },
       draw: function (p) {
@@ -217,6 +269,11 @@
           gl.drawArrays(gl.TRIANGLES, 0, bCount);
           gl.disable(gl.POLYGON_OFFSET_FILL);
           if (lCount) { gl.bindBuffer(gl.ARRAY_BUFFER, lv); attr(PB, 'xy', 2, 28, 0); attr(PB, 'hz', 2, 28, 8); attr(PB, 'col', 3, 28, 16); gl.drawArrays(gl.LINES, 0, lCount); }
+        }
+        if (rCount) {   // roads & paths (raised strips)
+          gl.useProgram(PB.p); common(PB, p); gl.disable(gl.BLEND); gl.depthMask(true);
+          gl.bindBuffer(gl.ARRAY_BUFFER, rv); attr(PB, 'xy', 2, 28, 0); attr(PB, 'hz', 2, 28, 8); attr(PB, 'col', 3, 28, 16);
+          gl.drawArrays(gl.TRIANGLES, 0, rCount);
         }
         if (tCount && hasTex) {
           gl.useProgram(PT.p); common(PT, p);
@@ -619,9 +676,9 @@
       var dk = theme === THEMES.dark;
       world.surfaces.forEach(function (r) { var ty = SURFACE_TYPES.filter(function (t) { return t.id === r.type; })[0] || SURFACE_TYPES[0]; fillL([r], dk ? ty.dark : ty.light); });
       fillL(world.pitches, theme.pitch); fillL(world.parking, theme.parking);
-      strokeL(world.paths, theme.path, 1.1, [2.2, 2.2]);
-      strokeL(world.streets, theme.roadCase, 6.6); strokeL(world.roads, theme.roadCase, 8.8);
-      strokeL(world.streets, theme.street, 5.4); strokeL(world.roads, theme.road, 7.2);
+      strokeL(world.paths, 'rgba(0,0,0,0.16)', 2.6);   // soft shadow along footpaths
+      strokeL(world.streets, 'rgba(0,0,0,0.22)', 8.4); strokeL(world.roads, 'rgba(0,0,0,0.22)', 10.6);   // and along roads
+      strokeL(world.streets, 'rgba(0,0,0,0.18)', 6.6); strokeL(world.roads, 'rgba(0,0,0,0.18)', 8.8);
       if (world.boundary.length) { g.strokeStyle = theme.boundary; g.lineWidth = 1.2; g.setLineDash([5, 5]); g.beginPath(); trace(world.boundary, true); g.stroke(); g.setLineDash([]); }
       return { canvas: cv, x0: x0, yT: yT, side: side };
     }
@@ -630,6 +687,14 @@
       var E = world.E, size = groundSize, sameWorld = glState.world === world;
       if (!sameWorld || glState.tver !== terrainVer) TG.uploadTerrain(E);
       if (!sameWorld || glState.theme !== theme || glState.size !== size) TG.uploadGround(buildGround(size));
+      if (!sameWorld || glState.theme !== theme || glState.tver !== terrainVer) {
+        var c3 = function (h) { return hexRgb(h); }, dk = theme === THEMES.dark, mul = function (c, f) { return c.map(function (x) { return Math.min(1, x * f); }); };
+        TG.uploadRoads([
+          { lines: world.paths, width: 1.4, lift: 0.14, top: c3(theme.path), side: mul(c3(theme.path), 0.55), dash: 2.2 },
+          { lines: world.streets, width: 5.4, lift: 0.28, top: c3(theme.street), side: dk ? mul(c3(theme.street), 0.45) : mul(c3(theme.roadCase), 0.8) },
+          { lines: world.roads, width: 7.2, lift: 0.34, top: c3(theme.road), side: dk ? mul(c3(theme.road), 0.45) : mul(c3(theme.roadCase), 0.75) },
+        ], E);
+      }
       if (!sameWorld || glState.theme !== theme || glState.tver !== terrainVer || glState.sel !== selectedId || glState.hov !== hoverId) TG.uploadBuildings(world.buildings, E, theme, selectedId, hoverId);
       glState = { world: world, theme: theme, tver: terrainVer, size: size, sel: selectedId, hov: hoverId };
     }
