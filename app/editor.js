@@ -95,7 +95,7 @@
   function terrainUp() {
     var st = TR.stroke; TR.stroke = null; if (!st) return;
     if (!st.moved) { history.pop(); return; }
-    changed();
+    changed(null, true);
   }
   var bDraft = null;   // { angle, rects: [[x0,y0,x1,y1] in the building's own frame], cur }
   function bFrame(angle) { var c = Math.cos(angle), s2 = Math.sin(angle); return { to: function (p) { return [p[0] * c + p[1] * s2, -p[0] * s2 + p[1] * c]; }, from: function (q) { return [q[0] * c - q[1] * s2, q[0] * s2 + q[1] * c]; } }; }
@@ -863,7 +863,7 @@
     return Object.assign({}, base, { roads: roads, streets: streets, paths: paths, buildings: doc.buildings, surfaces: doc.surfaces || [], elevation: doc.elevation || base.elevation });
   }
   function redraw() { if (window.__view) window.__view.redraw(); }
-  function changed(msg) {
+  function changed(msg, terrainOnly) {
     var v0 = validate();
     // HARD RULE: roads may never overlap. Any change that produces an overlap is undone immediately.
     // only a change that ADDS an overlap is refused (an overlap already in the map must not block other edits)
@@ -875,7 +875,8 @@
       sel = null; renderPanel(); redraw();
       return toast('Error: that change would make roads overlap — refused (overlaps are not allowed).', true);
     }
-    window.__view.setData(Object.assign(payload(), { spots: E.showSpots ? base.spots : [] }));
+    if (terrainOnly) window.__view.refreshTerrain();   // only the ground moved: no full rebuild
+    else window.__view.setData(Object.assign(payload(), { spots: E.showSpots ? base.spots : [] }));
     if (msg) toast(msg);
     $('ed-proposal').style.display = E.proposal ? 'block' : 'none';
     if (E.proposal) { $('ed-status').textContent = 'Proposal — NOT saved until you press Accept'; return; }

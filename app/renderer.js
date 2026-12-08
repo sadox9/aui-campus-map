@@ -595,6 +595,14 @@
     if (canvas.parentNode) { canvas.parentNode.insertBefore(top, canvas.nextSibling); canvas.parentNode.insertBefore(glc, top); }
     var TG = makeSceneGL(glc);   // null when WebGL is not available: everything is drawn in 2D as before
     var glState = {}, terrainVer = 0, groundCanvas = null;
+    var groundSize = TG && TG.maxTex >= 8192 ? 4096 : 2048;   // fixed per device: quality changes never rebuild the ground image
+    var prewarmT = 0;
+    /** build the GPU scene while the page is idle, so switching to 3D finds it ready (no spike) */
+    function prewarm() {
+      if (!TG || prewarmT) return;
+      var run = function () { prewarmT = 0; if (!destroyed && world && world.E) syncGL(); };
+      prewarmT = window.requestIdleCallback ? requestIdleCallback(run, { timeout: 1500 }) : setTimeout(run, 400);
+    }
     /** the map's ground (lawns, plazas, sports, parking, roads, paths, campus edge) drawn top-down for the GPU terrain */
     function buildGround(size) {
       var E = world.E, x0 = E.x0, yT = E.y0, side = Math.max((E.cols - 1) * E.dx, (E.rows - 1) * E.dy);
@@ -619,7 +627,7 @@
     }
     /** upload to the GPU only what changed: terrain heights, the ground image, the building meshes */
     function syncGL() {
-      var E = world.E, size = qLevel === 0 && TG.maxTex >= 4096 ? 4096 : 2048, sameWorld = glState.world === world;
+      var E = world.E, size = groundSize, sameWorld = glState.world === world;
       if (!sameWorld || glState.tver !== terrainVer) TG.uploadTerrain(E);
       if (!sameWorld || glState.theme !== theme || glState.size !== size) TG.uploadGround(buildGround(size));
       if (!sameWorld || glState.theme !== theme || glState.tver !== terrainVer || glState.sel !== selectedId || glState.hov !== hoverId) TG.uploadBuildings(world.buildings, E, theme, selectedId, hoverId);
@@ -1301,6 +1309,7 @@
     };
     world = build(data);
     resize();
+    prewarm();
     return {
       toLatLng: api.toLatLng,
       toLatLngGround: api.toLatLngGround,
@@ -1309,7 +1318,7 @@
       redraw: function () { requestDraw(); },
       zoomAt: function (f, X, Y) { zoomAt(f, X, Y); },
       panBy: function (dx, dy) { panBy(dx, dy); },
-      setData: function (d) { var r = world && world.route; world = build(d); world.route = r; invalidate(); },
+      setData: function (d) { var r = world && world.route; world = build(d); world.route = r; invalidate(); prewarm(); },
       /** landscaping: the elevation grid was edited in place — refresh only what depends on it */
       refreshTerrain: function () { var E = world.E; if (!E) return; E.lods = {}; E.makeBitmap(); world.computeBases(); terrainVer++; invalidate(); },
       /** draw a route: [[lat, lng], …] or null */
