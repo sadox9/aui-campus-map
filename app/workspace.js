@@ -175,15 +175,20 @@
   $('tm-accept').onclick = function () { if (!$('tm-check').checked) return; LS.set('aui-campus-map:terms', TERMS_VERSION); hide('m-terms'); $('m-terms').classList.remove('gate'); nextIntro(); };
   $('tm-close').onclick = function () { if (!$('m-terms').classList.contains('gate')) hide('m-terms'); };
   $('copy-btn').onclick = function () { showTerms(false); };
-  /** first-visit sequence: phone notice → terms → welcome */
+  /** first-visit sequence: phone notice → welcome (with the one-line terms agreement until it is accepted) */
   function nextIntro() {
     var mobileOk = false; try { mobileOk = sessionStorage.getItem('aui-campus-map:mobile-ok') === '1'; } catch (e) {}
     if (touchOnly && !mobileOk) return show('m-mobile');
-    if (!termsAccepted()) return showTerms(true);
-    if (LS.get('aui-campus-map:seen-welcome') !== '2') show('m-welcome');
+    var need = !termsAccepted();
+    $('m-welcome').classList.toggle('needs-terms', need); $('wl-agree').checked = false; syncAgree();
+    if (need || LS.get('aui-campus-map:seen-welcome') !== '2') show('m-welcome');
   }
-  $('wl-explore').onclick = function () { hide('m-welcome'); LS.set('aui-campus-map:seen-welcome', '2'); };
-  $('wl-tut').onclick = function () { hide('m-welcome'); LS.set('aui-campus-map:seen-welcome', '2'); startTutorial(); };
+  function syncAgree() { var block = $('m-welcome').classList.contains('needs-terms') && !$('wl-agree').checked; $('wl-tut').disabled = $('wl-explore').disabled = block; }
+  $('wl-agree').onchange = syncAgree;
+  $('wl-terms-link').onclick = function (e) { e.preventDefault(); showTerms(false); };
+  function acceptFromWelcome() { if ($('m-welcome').classList.contains('needs-terms')) { if (!$('wl-agree').checked) return false; LS.set('aui-campus-map:terms', TERMS_VERSION); $('m-welcome').classList.remove('needs-terms'); } return true; }
+  $('wl-explore').onclick = function () { if (!acceptFromWelcome()) return; hide('m-welcome'); LS.set('aui-campus-map:seen-welcome', '2'); };
+  $('wl-tut').onclick = function () { if (!acceptFromWelcome()) return; hide('m-welcome'); LS.set('aui-campus-map:seen-welcome', '2'); startTutorial(); };
   $('go-tut').onclick = $('mh-tutorial').onclick = function () { startTutorial(); };
   $('mh-reset').onclick = function () {   // reset this device's welcome / tour state (your work is kept)
     try { localStorage.removeItem('aui-campus-map:seen-welcome'); localStorage.removeItem('aui-campus-map:seen-help'); localStorage.removeItem('aui-campus-map:terms'); sessionStorage.removeItem('aui-campus-map:mobile-ok'); } catch (e) {}
@@ -257,7 +262,8 @@
   document.addEventListener('keydown', function (e) {
     if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
     var editing = window.CampusEditor && window.CampusEditor.active;
-    if ($('m-terms').classList.contains('gate') && $('m-terms').classList.contains('show')) { if (e.key === 'Escape' || e.key === 'Tab') e.preventDefault(); return; }   // agree first
+    if ($('m-terms').classList.contains('show') && e.key === 'Escape') { hide('m-terms'); return; }
+    if ($('m-welcome').classList.contains('needs-terms') && $('m-welcome').classList.contains('show')) { if (e.key === 'Escape') e.preventDefault(); return; }   // agree first
     if (e.key === 'Escape') { var open = document.querySelectorAll('.modal.show'); if (open.length) { open.forEach(function (m) { m.classList.remove('show'); }); return; } closeMenus(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); return saveFile(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); return $('w-file').click(); }

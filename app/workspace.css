@@ -281,3 +281,15 @@ body.map-down > *:not(#unavailable):not(script) { display: none !important; }
 #m-terms:not(.gate) .tm-agree { display: none !important; }
 .tm-body, .dock, .modal .box { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 .tm-body::-webkit-scrollbar { width: 8px; } .tm-body::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 4px; } .tm-body::-webkit-scrollbar-track { background: transparent; }
+
+/* one-line terms agreement in the welcome screen */
+.wl-terms { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s4); font-size: 13px; color: var(--text); cursor: pointer; }
+.wl-terms input { width: 15px; height: 15px; margin: 0; accent-color: #3b82f6; cursor: pointer; }
+.wl-terms a { color: #60a5fa !important; text-decoration: underline; text-underline-offset: 2px; }
+.wl-terms a:hover { color: #93c5fd !important; }
+#m-welcome:not(.needs-terms) .wl-terms { display: none; }
+#m-welcome .wl-foot { padding-top: var(--s4) !important; }
+#m-terms { z-index: 55; }
+#m-welcome .wl-terms { display: flex !important; text-transform: none !important; letter-spacing: 0 !important; font: 13px/1.4 var(--sans) !important; color: var(--text) !important; margin: var(--s4) 0 0 !important; }
+#m-welcome .wl-terms input { width: 15px !important; height: 15px !important; padding: 0 !important; flex: none; background: none !important; border: 0 !important; }
+#m-welcome:not(.needs-terms) .wl-terms { display: none !important; }
