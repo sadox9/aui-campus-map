@@ -223,3 +223,29 @@ body.editing .toolbar .ed-dock { display: block; }
   background: rgba(13,14,15,.92); border: 1px solid var(--line-2); border-radius: var(--r); font: 11px/1.5 var(--mono); color: var(--muted); pointer-events: none; min-width: 150px; }
 .perf b { grid-column: 1 / -1; font: 600 15px var(--mono); color: var(--ok); } .perf.slow b { color: var(--danger); }
 .perf i { font-style: normal; color: var(--text); text-align: right; }
+
+/* selection card (Edit mode): what you clicked, on the right */
+.selcard { position: fixed; right: var(--s3); top: calc(var(--top) + var(--s3)); width: 320px; max-height: calc(100vh - var(--top) - var(--tools-h) - 2 * var(--s3)); overflow: auto; z-index: 21;
+  background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--r-lg); box-shadow: 0 8px 24px rgba(0,0,0,.4); padding: var(--s3) var(--s4); display: none !important; }
+body.editing.has-sel .selcard { display: block !important; }
+.selcard .ed-insp { padding: 0; }
+.selcard .ed-insp h5 { color: var(--muted); padding-right: 24px; }
+.selcard button { font: 500 12px var(--sans); color: var(--text); background: var(--raised); border: 1px solid var(--line-2); border-radius: var(--r); padding: 6px 10px; cursor: pointer; }
+.selcard button:hover:not(:disabled) { background: var(--hover); }
+.selcard .seg button.on, .selcard .typegrid button.on, .selcard .bf-types button.on { border-color: var(--accent-hi); color: var(--accent-text); background: var(--raised); }
+.selcard .bf-save { background: var(--accent) !important; border-color: var(--accent) !important; color: #fff !important; }
+.selcard .bf-save:disabled { background: var(--raised) !important; border-color: var(--line) !important; color: var(--faint) !important; }
+.selcard .selclose { position: absolute; right: 8px; top: 8px; width: 24px; height: 24px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; }
+.selcard .selclose:hover { color: var(--text); background: var(--hover); }
+
+/* sliders: square handle on a flat hairline track (no round browser knob) */
+input[type=range] { -webkit-appearance: none; appearance: none; background: transparent; height: 18px; margin: 0; cursor: pointer; accent-color: initial; }
+input[type=range]:focus { outline: none; }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; background: var(--line-2); border-radius: 0; }
+input[type=range]::-moz-range-track { height: 4px; background: var(--line-2); border-radius: 0; }
+input[type=range]::-moz-range-progress { height: 4px; background: var(--accent-hi); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px; background: var(--text); border: 1px solid #0d0e0f; border-radius: 1px; box-shadow: none; }
+input[type=range]::-moz-range-thumb { width: 12px; height: 12px; background: var(--text); border: 1px solid #0d0e0f; border-radius: 1px; box-shadow: none; }
+input[type=range]:hover::-webkit-slider-thumb, input[type=range]:focus-visible::-webkit-slider-thumb { background: #fff; outline: 2px solid var(--accent-hi); outline-offset: 0; }
+input[type=range]:hover::-moz-range-thumb, input[type=range]:focus-visible::-moz-range-thumb { background: #fff; outline: 2px solid var(--accent-hi); }
+input[type=range]::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--accent-hi) var(--fill, 0%), var(--line-2) var(--fill, 0%)); }

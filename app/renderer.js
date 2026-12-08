@@ -518,7 +518,15 @@
         }
         w.E = E;
       }
-      w.buildings.forEach(function (b) { b.base = w.E ? w.E.raw(b.c[0], b.c[1]) - w.E.base : 0; });
+      w.buildings.forEach(function (b) {
+        if (!w.E) { b.base = 0; return; }
+        var hi = w.E.raw(b.c[0], b.c[1]);
+        for (var i = 0; i < b.pts.length; i++) {   // corners and edge midpoints
+          var p = b.pts[i], q = b.pts[(i + 1) % b.pts.length];
+          hi = Math.max(hi, w.E.raw(p[0], p[1]), w.E.raw((p[0] + q[0]) / 2, (p[1] + q[1]) / 2));
+        }
+        b.base = hi - w.E.base;
+      });
       var xs = [], ys = [];
       (w.boundary.length ? w.boundary : [].concat.apply([], w.buildings.map(function (b) { return b.pts; }))).forEach(function (p) { xs.push(p[0]); ys.push(p[1]); });
       w.bounds = xs.length ? [Math.min.apply(null, xs), Math.min.apply(null, ys), Math.max.apply(null, xs), Math.max.apply(null, ys)] : [-300, -300, 300, 300];
@@ -584,6 +592,13 @@
     function unproj(X, Y) {
       var xr = (X - W / 2) / cam.z, yr = -(Y - H / 2) / (cam.z * K);
       return [cam.x + xr * cb + yr * sb, cam.y - xr * sb + yr * cb];
+    }
+    /** screen → the point on the terrain under it (tilted 3D): refine the flat answer with the ground height there */
+    function unprojGround(X, Y) {
+      var p = unproj(X, Y);
+      if (!terrainOn() || T < 0.02) return p;
+      for (var i = 0; i < 8; i++) { var q = unproj(X, Y + ze(p[0], p[1]) * cam.z * T); if (Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]) < 0.05) return q; p = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; }
+      return p;
     }
     function fit(pad) {
       var b = world.bounds, p = pad == null ? 24 : pad;
@@ -708,10 +723,11 @@
         ctx.drawImage(E0.bitmap, 0, 0);
         ctx.restore();
       }
-      var zw = Math.max(0.6, Math.min(2.2, cam.z / 2));
-      strokeAll(world.paths, theme.path, 0.9 * zw, [2.5 * zw, 2.5 * zw]);
-      strokeAll(world.streets, theme.roadCase, 5 * zw); strokeAll(world.roads, theme.roadCase, 8 * zw);
-      strokeAll(world.streets, theme.street, 3.2 * zw); strokeAll(world.roads, theme.road, 5.6 * zw);
+      var zw = Math.max(0.6, Math.min(2.2, cam.z / 2)), Z = cam.z * (1 - 0.35 * T);   // px per metre (narrower when tilted)
+      var wPrimary = Math.max(1.6, 7.2 * Z), wStreet = Math.max(1.1, 5.4 * Z), wPath = Math.max(0.7, 1.8 * Z);
+      strokeAll(world.paths, theme.path, wPath, [Math.max(2, 2.5 * zw), Math.max(2, 2.5 * zw)]);
+      strokeAll(world.streets, theme.roadCase, wStreet + 1.2); strokeAll(world.roads, theme.roadCase, wPrimary + 1.4);
+      strokeAll(world.streets, theme.street, wStreet); strokeAll(world.roads, theme.road, wPrimary);
       if (world.boundary.length) { ctx.strokeStyle = theme.boundary; ctx.lineWidth = 1.6; ctx.setLineDash([6, 6]); path(world.boundary, 0, null, true); ctx.stroke(); ctx.setLineDash([]); }
       // one-way streets: small arrows in the allowed direction when zoomed in
       if (cam.z > 1.6 && T < 0.3) {
@@ -781,8 +797,16 @@
           }
           walls.sort(function (a, c) { return depth((c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2) - depth((a[0][0] + a[1][0]) / 2, (a[0][1] + a[1][1]) / 2); });
           walls.forEach(function (wl) {
-            ctx.fillStyle = shade(roof, theme.wallDark + (theme.wallLight - theme.wallDark) * (0.5 + 0.5 * wl[2]));
+            var lit = theme.wallDark + (theme.wallLight - theme.wallDark) * (0.5 + 0.5 * wl[2]);
             var a = proj(wl[0][0], wl[0][1], 0, bz), c = proj(wl[1][0], wl[1][1], 0, bz), d = proj(wl[1][0], wl[1][1], b.h, bz), e = proj(wl[0][0], wl[0][1], b.h, bz);
+            if (tOn) {   // foundation: from the ground at each corner up to the floor level (slopes)
+              var g1 = proj(wl[0][0], wl[0][1], 0), g2 = proj(wl[1][0], wl[1][1], 0);
+              if (Math.abs(g1[1] - a[1]) > 0.5 || Math.abs(g2[1] - c[1]) > 0.5) {
+                ctx.fillStyle = shade(theme === THEMES.dark ? '#8a8a84' : '#b9b5aa', lit * 0.9);
+                ctx.beginPath(); ctx.moveTo(g1[0], g1[1]); ctx.lineTo(g2[0], g2[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(a[0], a[1]); ctx.closePath(); ctx.fill();
+              }
+            }
+            ctx.fillStyle = shade(roof, lit);
             ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.lineTo(e[0], e[1]); ctx.closePath(); ctx.fill();
           });
         }
@@ -1009,6 +1033,7 @@
 
     var api = {
       toLatLng: function (X, Y) { updateCam(); var p = unproj(X, Y); return world.unP(p[0], p[1]); },
+      toLatLngGround: function (X, Y) { updateCam(); var p = unprojGround(X, Y); return world.unP(p[0], p[1]); },
       toScreen: function (lat, lng) { var p = world.P([lat, lng]); return proj(p[0], p[1], 0); },
       metersPerPixel: function () { return 1 / cam.z; },
     };
@@ -1016,6 +1041,7 @@
     resize();
     return {
       toLatLng: api.toLatLng,
+      toLatLngGround: api.toLatLngGround,
       toScreen: api.toScreen,
       metersPerPixel: api.metersPerPixel,
       redraw: function () { requestDraw(); },

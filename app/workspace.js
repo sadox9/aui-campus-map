@@ -18,7 +18,11 @@
     var h = document.createElement('h3'); h.textContent = b.number && b.name ? b.number + ' · ' + b.name : b.name || (b.number ? 'Building ' + b.number : 'Unnamed building'); el.appendChild(h);
     var t = (window.campusBuildingTypes || []).filter(function (x) { return x.id === b.kind; })[0];
     [['Type', t ? t.label : b.kind], ['Floors', b.levels || 2], ['Footprint', (b.areaM2 || '—') + ' m²']].forEach(function (r) { var d = document.createElement('div'); d.innerHTML = '<span class="k"></span> <code></code>'; d.firstChild.textContent = r[0] + ':'; d.lastChild.textContent = r[1]; el.appendChild(d); });
-    var row = document.createElement('div'); row.style.cssText = 'display:flex;gap:6px;margin-top:10px';
+    var lat = 0, lng = 0; b.ring.forEach(function (p) { lat += p[0]; lng += p[1]; }); lat /= b.ring.length; lng /= b.ring.length;
+    var row = document.createElement('div'); row.style.cssText = 'display:flex;gap:6px;margin-top:12px;flex-wrap:wrap';
+    var rt = document.createElement('button'); rt.textContent = 'Route here';
+    rt.onclick = function () { el.style.display = 'none'; setRouting(true); route.b = { lat: lat, lng: lng, label: h.textContent }; $('rto').value = h.textContent; routeStep(); };
+    row.appendChild(rt);
     var btn = document.createElement('button'); btn.textContent = 'Edit this building'; btn.className = 'primary';
     btn.onclick = function () { el.style.display = 'none'; startEdit().then(function () { window.CampusEditor.selectBuildingById(id); }); };
     var cl = document.createElement('button'); cl.textContent = 'Close'; cl.onclick = function () { el.style.display = 'none'; };
@@ -96,6 +100,7 @@
   $('zin').onclick = function () { view.zoom(1.5); }; $('zout').onclick = function () { view.zoom(1 / 1.5); };
   function togglePanels() { document.body.classList.toggle('dock-hidden'); $('mv-panels').classList.toggle('on', !document.body.classList.contains('dock-hidden')); }
   $('mv-panels').onclick = togglePanels;
+  if ($('sel-close')) $('sel-close').onclick = function () { window.CampusEditor.deselect(); };
   $('mv-perf').onclick = togglePerf;
   document.querySelectorAll('.pnl > h4').forEach(function (h) { h.onclick = function () { h.parentNode.classList.toggle('closed'); }; });
 
@@ -328,7 +333,7 @@
   var ED = function () { return window.CampusEditor || {}; };
   var STEPS = [
     { title: 'Quick tour', target: null,
-      body: 'Sixteen short steps. Each one waits until you try it — or press <b>Next</b>.' },
+      body: 'A few short steps. Each one waits until you try it — or press <b>Next</b>.' },
     { title: 'Move around', target: '#c', free: true,
       body: 'Drag with the left or right mouse button.', todo: 'Drag the map',
       start: function () { var c = cam(); tut.base = [c.x, c.y]; }, check: function () { var c = cam(); return Math.hypot(c.x - tut.base[0], c.y - tut.base[1]) > 25; } },
@@ -360,6 +365,8 @@
     { title: 'Landscaping', target: '[data-tool="terrain"]',
       body: '<b>Landscaping</b> (<kbd>H</kbd>): hold left to raise, right to lower. Level, Soften, Slope, size and strength are in the options bar. Lines are 2 m contours.', todo: 'Reshape some ground',
       check: function () { var c = B.changes(); return !!c && window.CampusRules.terrainSet(c.ops).length > 0; } },
+    { title: 'Roads & one-way streets', target: '[data-dir="one"]',
+      body: 'Pick <b>Street</b> (<kbd>2</kbd>) and click to draw. <b>One-way</b> (<kbd>O</kbd>) makes new roads one-way in the direction you draw. Select a road to switch it or reverse it.' },
     { title: 'Undo', target: '#ed-undo',
       body: '<kbd>Ctrl Z</kbd> undoes, <kbd>Ctrl Y</kbd> redoes. <b>Move</b> (<kbd>V</kbd>) selects, drags, rotates (<kbd>QE</kbd>) and deletes (<kbd>Del</kbd>).' },
     { title: 'Your work', target: '#pnl-work',
@@ -402,7 +409,7 @@
     var s = STEPS[tut.i], sh = $('tut-shade'), box = $('tut'), el = s.target && document.querySelector(s.target);
     var r = el && el.getBoundingClientRect();
     if (r && r.width) {
-      sh.style.display = 'block'; sh.classList.toggle('free', !!s.free);
+      sh.style.display = 'block'; sh.classList.toggle('free', !!(s.free || s.check));   // steps where you act: outline only, nothing greyed out
       var pad = s.free ? -6 : 4;
       sh.style.left = (r.left - pad) + 'px'; sh.style.top = (r.top - pad) + 'px'; sh.style.width = (r.width + pad * 2) + 'px'; sh.style.height = (r.height + pad * 2) + 'px';
     } else sh.style.display = 'none';
@@ -421,6 +428,12 @@
     endTutorial();
   };
   addEventListener('resize', function () { if (tut.i >= 0) place(); });
+
+  // ---------- sliders: fill the track up to the handle (Chrome has no native "progress" part) ----------
+  function fillRange(r) { var lo = +r.min || 0, hi = r.max === '' ? 100 : +r.max; r.style.setProperty('--fill', (100 * (+r.value - lo) / ((hi - lo) || 1)) + '%'); }
+  document.addEventListener('input', function (e) { if (e.target.type === 'range') fillRange(e.target); });
+  new MutationObserver(function () { document.querySelectorAll('input[type=range]').forEach(fillRange); }).observe(document.body, { childList: true, subtree: true });
+  document.querySelectorAll('input[type=range]').forEach(fillRange);
 
   // ---------- start ----------
   sync();

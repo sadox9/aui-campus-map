@@ -30,6 +30,7 @@ New here? The website opens with a short overview, and **Help → Interactive tu
 | **Building** | K | Drag rectangles — they join into one building. Q / E turns the grid; **Enter** finishes |
 | **Surfaces** | L | Paint areas: park, plaza, grass, forest, parking, sports pitch, water… |
 | **Main road / Street / Footpath** | 1 2 3 | Click to draw roads; each click adds a piece, right-click stops |
+| **Two-way / One-way** | O | New roads are two-way or one-way (in the direction you draw). Select a road to switch it or reverse its direction |
 | **Landscaping** | H | Shape the ground: **Raise/Lower** (hold left / right), **Level**, **Soften**, **Slope**. `[ ]` brush size, `, .` strength |
 | **Building type** | T | Paint buildings as academic, residential, catering, sports… |
 | **Bulldoze** | B | Click or drag over things to remove them |

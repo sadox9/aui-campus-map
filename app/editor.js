@@ -24,6 +24,10 @@
   var doc = null, base = null, history = [], future = [], dirty = false, saveT = 0;
   var tool = 'select', sel = null, drag = null, draft = null, lastValidation = null;
   var mode = 'straight', snapOn = true, roadKind = 'street', held = {}, panning = false;
+  var roadDir = 'two';   // new roads: 'two' = two-way, 'one' = one-way in the direction they are drawn
+  function reverseEdge(e) { var t = e.a; e.a = e.b; e.b = t; e.mid = e.mid.slice().reverse(); }
+  function setOneway(e, on) { if (e.kind === 'path') return toast('Footpaths are always two-way.', true); snapshot(); if (on) e.oneway = true; else delete e.oneway; changed(on ? 'One-way (arrows show the direction)' : 'Two-way'); }
+  function setRoadDir(d) { roadDir = d; toast(d === 'one' ? 'New roads: one-way, in the direction you draw' : 'New roads: two-way'); renderPanel(); redraw(); }
   var KIND_NAME = { primary: 'Main road', street: 'Street', path: 'Footpath' };
   var zoneKind = 'ACADEMIC';
   // ---------- landscaping (terrain brush) ----------
@@ -601,6 +605,7 @@
     segs.forEach(function (sg, k) {
       if (ids[k] === ids[k + 1]) return;
       var e = { id: newId('e'), kind: kind, a: ids[k], b: ids[k + 1], mid: sg.line.slice(1, -1).map(function (p) { return toLL(p[0], p[1]); }), smooth: false, source: 'editor' };
+      if (roadDir === 'one' && kind !== 'path') e.oneway = true;
       doc.edges.push(e); made.push(e);
     });
     // crossings with existing roads become junctions
@@ -989,6 +994,22 @@
         ctx.beginPath(); ctx.arc(hs2[0], hs2[1], hov.snap ? 9 : 5, 0, 7); ctx.stroke();
       }
     }
+    var mpp = api.metersPerPixel(), gap = 70 * mpp;
+    var arrows = function (line, color) {
+      var acc = gap / 2;
+      for (var i = 1; i < line.length; i++) {
+        var a = line[i - 1], b = line[i], L = dist(a, b);
+        while (acc < L) {
+          var t = acc / L, p = S([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]), q = S([a[0] + (b[0] - a[0]) * Math.min(1, t + 0.01), a[1] + (b[1] - a[1]) * Math.min(1, t + 0.01)]);
+          var ang = Math.atan2(q[1] - p[1], q[0] - p[0]);
+          ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate(ang); ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(-4, -4.5); ctx.lineTo(-2, 0); ctx.lineTo(-4, 4.5); ctx.closePath(); ctx.fill(); ctx.restore();
+          acc += gap;
+        }
+        acc -= L;
+      }
+    };
+    if (mpp < 3) doc.edges.forEach(function (e) { if (e.oneway && e.kind !== 'path') arrows(edgeLine(e), sel && sel.type === 'edge' && sel.e === e ? '#ffffff' : 'rgba(95,179,124,0.95)'); });
+    if (draft && roadDir === 'one' && draft.kind !== 'path') { try { draftSegments().forEach(function (sg) { arrows(sg.line, 'rgba(255,255,255,0.9)'); }); } catch (_) { /* draft not ready */ } }
     if (tool === 'terrain') drawTerrainTool(ctx, S, api);
     ctx.restore();
   };
@@ -1017,9 +1038,10 @@
       if (TR.hover) { var h0 = S(TR.hover); ctx.setLineDash([6, 5]); ctx.strokeStyle = '#5fb37c'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(a0[0], a0[1]); ctx.lineTo(h0[0], h0[1]); ctx.stroke(); ctx.setLineDash([]); } }
     if (!TR.hover) return;
     var cpos = S(TR.hover), rad = TR.size / api.metersPerPixel(), ok = inCampus(TR.hover, 30);
+    var ring = function (R) { ctx.beginPath(); for (var a = 0; a <= 48; a++) { var t = a / 48 * Math.PI * 2, q = S([TR.hover[0] + Math.cos(t) * R, TR.hover[1] + Math.sin(t) * R]); if (a) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); } ctx.stroke(); };
     ctx.strokeStyle = ok ? (TR.stroke ? '#ffffff' : '#5fb37c') : '#f87171'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(cpos[0], cpos[1], rad, 0, 7); ctx.stroke();
-    ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.arc(cpos[0], cpos[1], rad * 0.5, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
+    ring(TR.size);
+    ctx.globalAlpha = 0.35; ring(TR.size / 2); ctx.globalAlpha = 1;
     ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.arc(cpos[0], cpos[1], 2.5, 0, 7); ctx.fill();
     var hh = heightAt(TR.hover), o = null;
     if (hh != null) {
@@ -1045,6 +1067,7 @@
     var el = $('ed-sel'), t = '';
     if (isDraw(tool)) {
       var name = '<b>' + KIND_NAME[tool] + ' · ' + mode[0].toUpperCase() + mode.slice(1) + '</b>';
+      if (tool !== 'path') name += '<span class="k zchip' + (roadDir === 'two' ? ' on' : '') + '" data-dir="two">Two-way</span><span class="k zchip' + (roadDir === 'one' ? ' on' : '') + '" data-dir="one">One-way ' + kbd('O') + '</span>';
       if (!draft) t = name + hintHtml([[kbd('Click'), 'set start point'], [kbd('Right-click'), 'exit tool'], [kbd('Tab'), 'mode'], [kbd('G'), 'snapping ' + (snapOn ? 'on' : 'off')]]);
       else if (mode === 'curved' && !draft.ctrlPending) t = name + hintHtml([[kbd('Click'), 'set bend point'], [kbd('Right-click'), 'cancel start'], [kbd('Shift'), '15° steps'], [kbd('Alt'), 'no snap']]);
       else t = name + hintHtml([[kbd('Click'), 'build segment'], [kbd('Right-click'), draft.ctrlPending ? 'remove bend point' : 'stop building'], [kbd('Shift'), '15° steps'], [kbd('Alt'), 'no snap']]) + (E.lastBuilt ? '<span class="k" style="color:#34d399">' + E.lastBuilt + '</span>' : '');
@@ -1062,14 +1085,15 @@
     else if (tool === 'terrain') t = '<b>Landscaping</b>' + TMODES.map(function (x, i) { return '<span class="k zchip' + (x[0] === TR.mode ? ' on' : '') + '" data-tm="' + x[0] + '" title="' + x[2] + '">' + x[1] + ' ' + kbd(i + 1) + '</span>'; }).join('')
         + '<span class="k">Size <input type="range" class="tr-size" min="12" max="160" step="2" value="' + TR.size + '"> <b class="tr-sv">' + TR.size + ' m</b> ' + kbd('[ ]') + '</span>'
         + '<span class="k">Strength <input type="range" class="tr-str" min="0.1" max="1" step="0.1" value="' + TR.strength + '"> <b class="tr-tv">' + Math.round(TR.strength * 100) + '%</b> ' + kbd(', .') + '</span>'
-        + hintHtml(TR.mode === 'shift' ? [[kbd('Hold left'), 'raise'], [kbd('Hold right'), 'lower']] : TR.mode === 'slope' ? [[kbd('Click'), TR.slopeA ? 'start set ✓ — hold to brush the ramp' : 'set the start point'], [kbd('Shift+click'), 'move the start']] : [[kbd('Hold left'), TR.mode === 'level' ? 'flatten to the starting height' : 'smooth']]);
+        + hintHtml([[kbd('Middle-drag'), 'rotate & tilt'], [kbd('WASD QE RF'), 'camera']]) + hintHtml(TR.mode === 'shift' ? [[kbd('Hold left'), 'raise'], [kbd('Hold right'), 'lower']] : TR.mode === 'slope' ? [[kbd('Click'), TR.slopeA ? 'start set ✓ — hold to brush the ramp' : 'set the start point'], [kbd('Shift+click'), 'move the start']] : [[kbd('Hold left'), TR.mode === 'level' ? 'flatten to the starting height' : 'smooth']]);
     else if (tool === 'upgrade') t = '<b>Upgrade → ' + KIND_NAME[roadKind] + '</b>' + hintHtml([[kbd('Click'), 'change road type'], [kbd('1 2 3'), 'pick type'], [kbd('Right-click'), 'exit tool']]);
     else if (!sel) t = '<b>Move</b>' + hintHtml([[kbd('Click'), 'select road, junction or building'], [kbd('Drag'), 'move / bend'], [kbd('W A S D'), 'pan'], [kbd('Wheel'), 'zoom']]);
     else if (sel.type === 'surface') t = '<b>' + stypeOf(sel.s.type).label + '</b>' + hintHtml([[kbd('Drag'), 'move'], [kbd('Drag corner'), 'reshape'], [kbd('Drag +'), 'add a corner'], [kbd('Click corner + Del'), 'delete corner'], [kbd('Right-click corner'), 'delete corner'], [kbd('Del'), sel.corner >= 0 ? 'delete corner' : 'delete surface']]);
     else if (sel.type === 'node') t = '<b>Junction</b>' + hintHtml([[kbd('Drag'), 'move'], ['drop on a junction/road', 'connects'], [kbd('Del'), 'remove'], [kbd('Right-click'), 'deselect']]);
-    else if (sel.type === 'edge') t = '<b>' + KIND_NAME[sel.e.kind] + '</b>' + hintHtml([[kbd('Drag'), 'bend'], [kbd('Del'), 'delete'], [kbd('Right-click'), 'deselect']]);
+    else if (sel.type === 'edge') t = '<b>' + KIND_NAME[sel.e.kind] + (sel.e.oneway ? ' · one-way' : '') + '</b>' + hintHtml([[kbd('Drag'), 'bend'], [kbd('O'), sel.e.kind === 'path' ? 'footpaths are two-way' : sel.e.oneway ? 'reverse direction' : 'make one-way'], [kbd('Del'), 'delete'], [kbd('Right-click'), 'deselect']]);
     else t = '<b>' + (sel.b.number && sel.b.name ? sel.b.number + ' · ' + sel.b.name : sel.b.name || (sel.b.number ? 'Building ' + sel.b.number : 'Unnamed building')) + '</b>' + hintHtml([[kbd('Drag'), 'move'], [kbd('Q E'), 'rotate'], [kbd('+ −'), 'size'], [kbd('PgUp PgDn'), 'floors'], [kbd('Del'), 'delete']]);
     el.innerHTML = t;
+    el.querySelectorAll('[data-dir]').forEach(function (c) { c.onclick = function () { setRoadDir(c.dataset.dir); }; });
     el.querySelectorAll('[data-tm]').forEach(function (c) { c.onclick = function () { TR.mode = c.dataset.tm; TR.slopeA = null; renderPanel(); redraw(); }; });
     var trs = el.querySelector('.tr-size'), trt = el.querySelector('.tr-str');
     if (trs) trs.oninput = function () { TR.size = +trs.value; el.querySelector('.tr-sv').textContent = TR.size + ' m'; redraw(); };
@@ -1081,6 +1105,7 @@
   function area(poly) { var a = 0; for (var i = 0; i < poly.length; i++) { var p = poly[i], q = poly[(i + 1) % poly.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; }
   function renderInspector() {
     var el = $('ed-insp'); el.innerHTML = '';
+    document.body.classList.toggle('has-sel', !!sel && !(sel.type === 'node' && !doc.nodes[sel.id]));   // the selection card on the right
     if (sel && sel.type === 'surface') {
       var s0 = sel.s, hh = document.createElement('h5'); hh.innerHTML = 'Surface <span>' + Math.round(polyArea(sPoly(s0))) + ' m²</span>'; el.appendChild(hh);
       var tg = document.createElement('div'); tg.className = 'typegrid';
@@ -1110,8 +1135,17 @@
       h.textContent = 'Road segment'; rows = [['Type', KIND_NAME[sel.e.kind]], ['Length', Math.round(L) + ' m'], ['Shape', sel.e.smooth || sel.e.mid.length ? 'curved' : 'straight']];
       var seg = document.createElement('div'); seg.className = 'seg';
       ['primary', 'street', 'path'].forEach(function (k) { var b = document.createElement('button'); b.textContent = KIND_NAME[k]; b.className = sel.e.kind === k ? 'on' : '';
-        b.onclick = function () { if (sel.e.kind === k) return; snapshot(); sel.e.kind = k; changed('Changed to ' + KIND_NAME[k]); }; seg.appendChild(b); });
+        b.onclick = function () { if (sel.e.kind === k) return; snapshot(); sel.e.kind = k; if (k === 'path') delete sel.e.oneway; changed('Changed to ' + KIND_NAME[k]); }; seg.appendChild(b); });
       extra.push(seg);
+      rows.push(['Direction', sel.e.kind === 'path' ? 'two-way (footpath)' : sel.e.oneway ? 'one-way' : 'two-way']);
+      if (sel.e.kind !== 'path') {
+        var dseg = document.createElement('div'); dseg.className = 'seg';
+        [['two', 'Two-way'], ['one', 'One-way']].forEach(function (d) { var b = document.createElement('button'); b.textContent = d[1]; b.className = (!!sel.e.oneway === (d[0] === 'one')) ? 'on' : '';
+          b.onclick = function () { if (!!sel.e.oneway === (d[0] === 'one')) return; setOneway(sel.e, d[0] === 'one'); }; dseg.appendChild(b); });
+        extra.push(dseg);
+        if (sel.e.oneway) { var rv = document.createElement('div'); rv.className = 'btnrow'; var rb = document.createElement('button'); rb.textContent = 'Reverse direction  (O)';
+          rb.onclick = function () { snapshot(); reverseEdge(sel.e); changed('Direction reversed'); }; rv.appendChild(rb); extra.push(rv); }
+      }
     } else if (sel.type === 'node') {
       var deg = doc.edges.filter(function (e) { return e.a === sel.id || e.b === sel.id; }).length;
       h.textContent = 'Junction'; rows = [['Roads meeting here', deg], ['Kind', deg === 1 ? 'dead end (cul-de-sac)' : deg === 2 ? 'bend' : 'intersection']];
@@ -1155,6 +1189,7 @@
     document.querySelectorAll('#ed-dock [data-tool]').forEach(function (b) { b.classList.toggle('on', b.dataset.tool === tool || (tool === 'upgrade' && b.dataset.tool === roadKind)); });
     document.querySelectorAll('#ed-dock [data-mode]').forEach(function (b) { b.classList.toggle('on', b.dataset.mode === mode); b.disabled = !isDraw(tool); });
     $('ed-snap').classList.toggle('on', snapOn);
+    document.querySelectorAll('#ed-dock [data-dir]').forEach(function (b) { b.classList.toggle('on', b.dataset.dir === roadDir); b.disabled = !(isDraw(tool) && tool !== 'path'); });
     renderCtx(); renderInspector(); renderBuildingsSummary();
   }
   function renderBuildingsSummary() {
@@ -1183,7 +1218,7 @@
   // ---------- input ----------
   var ov = null;
   function local(e) { var r = ov.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
-  function mAt(X, Y) { var ll = window.__view.toLatLng(X, Y); return toM(ll.lat, ll.lng); }
+  function mAt(X, Y) { var v = window.__view, ll = tool === 'terrain' && v.toLatLngGround ? v.toLatLngGround(X, Y) : v.toLatLng(X, Y); return toM(ll.lat, ll.lng); }
   function snapAt(X, Y, ev) {
     if (!snapOn || (ev && ev.altKey)) return null;    // snapping off / Alt = place freely
     var n = nearestNodeScreen(X, Y, 14); if (n) return { node: n, m: nodeM(n) };
@@ -1273,7 +1308,7 @@
   function down(e) {
     if (!E.active) return;
     var p = local(e), v = window.__view;
-    if (e.button === 1) { e.preventDefault(); drag = { rot: true, last: p }; capture(e); return; }           // middle-drag = rotate the view
+    if (e.button === 1 || (tool === 'terrain' && e.button === 0 && e.altKey)) { e.preventDefault(); drag = { rot: true, last: p }; capture(e); return; }   // middle-drag (landscaping: also Alt+drag) = rotate / tilt
     if (E.space) { drag = { pan: true, last: p }; capture(e); return; }                                      // Space+drag = pan
     if (tool === 'terrain' && (e.button === 0 || (e.button === 2 && TR.mode === 'shift'))) return terrainDown(e, p);
     if (e.button === 2 && !drag) { drag = { rpan: true, last: p, start: p, moved: false, ev: { button: 2, clientX: e.clientX, clientY: e.clientY } }; capture(e); return; }
@@ -1348,7 +1383,7 @@
   function move(e) {
     if (!E.active) return;
     var p = local(e);
-    if (drag && drag.rot) { window.__view.orbit(p[0] - drag.last[0], 0); drag.last = p; return; }
+    if (drag && drag.rot) { window.__view.orbit(p[0] - drag.last[0], tool === 'terrain' ? p[1] - drag.last[1] : 0); drag.last = p; if (tool === 'terrain') { TR.hover = null; redraw(); } return; }
     if (drag && drag.rpan) { if (Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 5) drag.moved = true; if (drag.moved) window.__view.panBy(p[0] - drag.last[0], p[1] - drag.last[1]); drag.last = p; return; }
     if (tool === 'terrain') { TR.hover = mAt(p[0], p[1]); redraw(); return; }
     if (isDraw(tool) && !drag) { E.hover = placeAt(p[0], p[1], e); redraw(); return; }
@@ -1471,6 +1506,7 @@
     if ((k === 'Delete' || k === 'Backspace') && sel && sel.type === 'surface' && sel.corner >= 0) { e.preventDefault(); return deleteCorner(sel.corner); }
     if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); return deleteSelection(); }
     if (tool === 'terrain') {
+      if ((kl.length === 1 && 'wasdqerf'.indexOf(kl) >= 0) || /^Arrow/.test(k)) return;   // handled by the 3D camera
       if (/^[1-4]$/.test(k)) { TR.mode = TMODES[+k - 1][0]; TR.slopeA = null; renderPanel(); return redraw(); }
       if (k === ']' || k === '[') { TR.size = Math.max(12, Math.min(160, Math.round(TR.size * (k === ']' ? 1.2 : 1 / 1.2)))); renderPanel(); return redraw(); }
       if (k === '.' || k === ',') { TR.strength = Math.max(0.1, Math.min(1, Math.round((TR.strength + (k === '.' ? 0.1 : -0.1)) * 10) / 10)); return renderPanel(); }
@@ -1496,6 +1532,10 @@
     }
     var arr = { ArrowUp: [0, 60], ArrowDown: [0, -60], ArrowLeft: [60, 0], ArrowRight: [-60, 0] };
     if (arr[k]) { e.preventDefault(); return window.__view.panBy(arr[k][0], arr[k][1]); }
+    if (kl === 'o') {
+      if (sel && sel.type === 'edge') { if (sel.e.kind === 'path') return toast('Footpaths are always two-way.', true); if (!sel.e.oneway) return setOneway(sel.e, true); snapshot(); reverseEdge(sel.e); return changed('Direction reversed'); }
+      return setRoadDir(roadDir === 'one' ? 'two' : 'one');
+    }
     if (kl === 'v' || kl === 'm') return setTool('select');
     if (kl === 'b') return setTool('bulldoze');
     if (kl === 't') return setTool('zone');
@@ -1520,6 +1560,7 @@
     tool = t; draft = null; draftS = null; bDraft = null; E.hover = null; E.hoverT = null; E.hoverM = null; E.lastBuilt = null;
     if (t !== 'select' && !(t === 'surface' && sel && sel.type === 'surface')) sel = null;
     TR.slopeA = null; TR.stroke = null;
+    if (window.__view) window.__view.setOptions({ flat: t !== 'terrain' });   // landscaping happens in 3D (rotate, tilt, fly), the other tools in a flat plan
     ov.style.cursor = t === 'terrain' ? 'none' : t === 'select' ? 'default' : t === 'building' ? 'crosshair' : t === 'bulldoze' ? 'not-allowed' : (t === 'upgrade' || t === 'zone') ? 'pointer' : 'crosshair';
     renderPanel(); redraw();
   }
@@ -1541,7 +1582,8 @@
       clearTimeout(saveT); $('ed-status').textContent = 'Editing (autosave on)';
     });
   };
-  E.stop = function () { E.active = false; document.body.classList.remove('editing'); draft = null; sel = null; window.__view.setOptions({ flat: false }); redraw(); };
+  E.deselect = function () { if (!E.active) return; sel = null; renderPanel(); redraw(); };
+  E.stop = function () { document.body.classList.remove('has-sel'); E.active = false; document.body.classList.remove('editing'); draft = null; sel = null; window.__view.setOptions({ flat: false }); redraw(); };
   E.isDirty = function () { return dirty; };
   E.getTool = function () { return tool; };
   E.setTool = function (t) { if (E.active) setTool(t); };
@@ -1568,6 +1610,7 @@
     document.querySelectorAll('#ed-dock [data-tool]').forEach(function (b) { b.onclick = function () {
       var t = b.dataset.tool; if (isDraw(t) && tool === 'upgrade') { roadKind = t; return renderPanel(); } setTool(t); }; });
     document.querySelectorAll('#ed-dock [data-mode]').forEach(function (b) { b.onclick = function () { setMode(b.dataset.mode); }; });
+    document.querySelectorAll('#ed-dock [data-dir]').forEach(function (b) { b.onclick = function () { setRoadDir(b.dataset.dir); }; });
     $('ed-snap').onclick = function () { snapOn = !snapOn; renderPanel(); };
     $('ed-undo').onclick = undo; $('ed-redo').onclick = redo;
     $('ed-fixb').onclick = function () {
