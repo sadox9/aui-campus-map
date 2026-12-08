@@ -162,10 +162,16 @@
   $('h-ok').onclick = function () { hide('m-help'); };
   $('h-overview').onclick = function () { hide('m-help'); show('m-welcome'); };
   // touch-only devices (phones, tablets): make the "computer + mouse" note stand out
-  if (window.matchMedia && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches) $('wl-device').classList.add('warn');
+  var touchOnly = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches);
+  if (touchOnly) $('wl-device').classList.add('warn');
+  $('mm-ok').onclick = function () { hide('m-mobile'); try { sessionStorage.setItem('aui-campus-map:mobile-ok', '1'); } catch (e) {} if (LS.get('aui-campus-map:seen-welcome') !== '2') show('m-welcome'); };
   $('wl-explore').onclick = function () { hide('m-welcome'); LS.set('aui-campus-map:seen-welcome', '2'); };
   $('wl-tut').onclick = function () { hide('m-welcome'); LS.set('aui-campus-map:seen-welcome', '2'); startTutorial(); };
   $('go-tut').onclick = $('mh-tutorial').onclick = function () { startTutorial(); };
+  $('mh-reset').onclick = function () {   // reset this device's welcome / tour state (your work is kept)
+    try { localStorage.removeItem('aui-campus-map:seen-welcome'); localStorage.removeItem('aui-campus-map:seen-help'); sessionStorage.removeItem('aui-campus-map:mobile-ok'); } catch (e) {}
+    location.reload();
+  };
 
   // ---------- Your work: summary, checks, Save / Load / Propose ----------
   function refreshWork() {
@@ -452,6 +458,8 @@
   sync();
   load().then(function () {
     refreshWork();
-    if (LS.get('aui-campus-map:seen-welcome') !== '2') show('m-welcome');
+    var mobileOk = false; try { mobileOk = sessionStorage.getItem('aui-campus-map:mobile-ok') === '1'; } catch (e) {}
+    if (touchOnly && !mobileOk) show('m-mobile');   // phones / tablets: on every visit (once per session)
+    else if (LS.get('aui-campus-map:seen-welcome') !== '2') show('m-welcome');
   }).catch(function (e) { showUnavailable(e); });
 })();
