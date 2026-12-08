@@ -4,6 +4,8 @@
  */
 (function () {
   'use strict';
+  // never run inside someone else's frame (click-jacking)
+  if (window.top !== window.self) { try { window.top.location = window.self.location; } catch (e) { document.documentElement.style.display = 'none'; } return; }
   // ---------- "map not available" screen: without the map there is nothing else to show ----------
   function showUnavailable(err) {
     if (window.console) console.error('Map not available:', err);
@@ -164,12 +166,27 @@
   // touch-only devices (phones, tablets): make the "computer + mouse" note stand out
   var touchOnly = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches);
   if (touchOnly) $('wl-device').classList.add('warn');
-  $('mm-ok').onclick = function () { hide('m-mobile'); try { sessionStorage.setItem('aui-campus-map:mobile-ok', '1'); } catch (e) {} if (LS.get('aui-campus-map:seen-welcome') !== '2') show('m-welcome'); };
+  $('mm-ok').onclick = function () { hide('m-mobile'); try { sessionStorage.setItem('aui-campus-map:mobile-ok', '1'); } catch (e) {} nextIntro(); };
+  // ---------- terms of use: agree before you start (again whenever the terms change) ----------
+  var TERMS_VERSION = '1.0';
+  function termsAccepted() { return LS.get('aui-campus-map:terms') === TERMS_VERSION; }
+  function showTerms(gate) { $('m-terms').classList.toggle('gate', !!gate); $('tm-check').checked = false; $('tm-accept').disabled = true; show('m-terms'); $('m-terms').querySelector('.tm-body').scrollTop = 0; }
+  $('tm-check').onchange = function () { $('tm-accept').disabled = !this.checked; };
+  $('tm-accept').onclick = function () { if (!$('tm-check').checked) return; LS.set('aui-campus-map:terms', TERMS_VERSION); hide('m-terms'); $('m-terms').classList.remove('gate'); nextIntro(); };
+  $('tm-close').onclick = function () { if (!$('m-terms').classList.contains('gate')) hide('m-terms'); };
+  $('copy-btn').onclick = function () { showTerms(false); };
+  /** first-visit sequence: phone notice → terms → welcome */
+  function nextIntro() {
+    var mobileOk = false; try { mobileOk = sessionStorage.getItem('aui-campus-map:mobile-ok') === '1'; } catch (e) {}
+    if (touchOnly && !mobileOk) return show('m-mobile');
+    if (!termsAccepted()) return showTerms(true);
+    if (LS.get('aui-campus-map:seen-welcome') !== '2') show('m-welcome');
+  }
   $('wl-explore').onclick = function () { hide('m-welcome'); LS.set('aui-campus-map:seen-welcome', '2'); };
   $('wl-tut').onclick = function () { hide('m-welcome'); LS.set('aui-campus-map:seen-welcome', '2'); startTutorial(); };
   $('go-tut').onclick = $('mh-tutorial').onclick = function () { startTutorial(); };
   $('mh-reset').onclick = function () {   // reset this device's welcome / tour state (your work is kept)
-    try { localStorage.removeItem('aui-campus-map:seen-welcome'); localStorage.removeItem('aui-campus-map:seen-help'); sessionStorage.removeItem('aui-campus-map:mobile-ok'); } catch (e) {}
+    try { localStorage.removeItem('aui-campus-map:seen-welcome'); localStorage.removeItem('aui-campus-map:seen-help'); localStorage.removeItem('aui-campus-map:terms'); sessionStorage.removeItem('aui-campus-map:mobile-ok'); } catch (e) {}
     location.reload();
   };
 
@@ -240,6 +257,7 @@
   document.addEventListener('keydown', function (e) {
     if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
     var editing = window.CampusEditor && window.CampusEditor.active;
+    if ($('m-terms').classList.contains('gate') && $('m-terms').classList.contains('show')) { if (e.key === 'Escape' || e.key === 'Tab') e.preventDefault(); return; }   // agree first
     if (e.key === 'Escape') { var open = document.querySelectorAll('.modal.show'); if (open.length) { open.forEach(function (m) { m.classList.remove('show'); }); return; } closeMenus(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); return saveFile(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); return $('w-file').click(); }
@@ -458,8 +476,6 @@
   sync();
   load().then(function () {
     refreshWork();
-    var mobileOk = false; try { mobileOk = sessionStorage.getItem('aui-campus-map:mobile-ok') === '1'; } catch (e) {}
-    if (touchOnly && !mobileOk) show('m-mobile');   // phones / tablets: on every visit (once per session)
-    else if (LS.get('aui-campus-map:seen-welcome') !== '2') show('m-welcome');
+    nextIntro();   // phone notice (every visit on phones), terms (until agreed), welcome (first visit)
   }).catch(function (e) { showUnavailable(e); });
 })();

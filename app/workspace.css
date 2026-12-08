@@ -263,3 +263,21 @@ body.map-down > *:not(#unavailable):not(script) { display: none !important; }
 
 .wl-main .wl-device { margin-top: var(--s4); padding-top: var(--s3); border-top: 1px solid var(--line); color: var(--faint); font-size: 12.5px; max-width: 38ch; }
 .wl-main .wl-device.warn { color: #f2c4bd; border-top-color: var(--danger); }
+
+/* © button (subtle) and terms */
+.menubar .copy-btn { margin-left: var(--s2); width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--faint); font: 13px/24px var(--sans); cursor: pointer; }
+.menubar .copy-btn:hover { color: var(--text); background: var(--hover); }
+#m-terms .terms-box { width: min(640px, 94vw); max-height: 88vh; display: flex; flex-direction: column; }
+.tm-lead { margin: 0 0 var(--s3) !important; }
+.tm-body { overflow: auto; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: var(--s2) var(--s1) var(--s3) 0; font-size: 13px; color: #cfceca; flex: 1; min-height: 160px; }
+.tm-body h4 { margin: var(--s4) 0 var(--s1); font: 600 13px var(--sans); color: var(--text); }
+.tm-body p { margin: 0; color: #bdbcb8 !important; line-height: 1.55; }
+.tm-body a { color: var(--accent-text) !important; }
+.tm-body .tm-date { color: var(--faint) !important; font: 11px var(--mono); }
+.tm-agree { display: flex !important; align-items: center; gap: var(--s2); margin: var(--s3) 0 0 !important; font: 13px var(--sans) !important; color: var(--text) !important; text-transform: none !important; letter-spacing: 0 !important; cursor: pointer; }
+.tm-agree input { width: 15px !important; height: 15px; accent-color: var(--accent-hi); margin: 0; }
+.tm-copy { margin-right: auto; align-self: center; color: var(--faint); font-size: 11.5px; }
+#m-terms.gate #tm-close { display: none; } #m-terms:not(.gate) #tm-agree-row, #m-terms:not(.gate) #tm-accept { display: none; } #m-terms:not(.gate) .tm-lead { display: none; }
+#m-terms:not(.gate) .tm-agree { display: none !important; }
+.tm-body, .dock, .modal .box { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
+.tm-body::-webkit-scrollbar { width: 8px; } .tm-body::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 4px; } .tm-body::-webkit-scrollbar-track { background: transparent; }

@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://aui-campus-map-relay.aui-campus-map.workers.dev; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <title>AUI Campus Map — community edition</title>
 <meta name="description" content="The open map of Al Akhawayn University in Ifrane. Explore it, improve it, and propose your changes.">
 <link rel="icon" type="image/png" href="app/img/favicon.png">
@@ -74,6 +76,7 @@
   <div class="spacer"></div>
   <div class="modeswitch"><button id="m-explore" class="on" title="Look around the map">Explore</button><button id="edit" title="Improve the map">Edit</button></div>
   <button class="cta" id="top-propose" title="Send your changes to the maintainers for review">Propose</button>
+  <button class="copy-btn" id="copy-btn" title="© 2026 sadox9 · Terms of use" aria-label="Copyright and terms of use">©</button>
 </div>
 
 <!-- ============ options bar ============ -->
@@ -239,6 +242,30 @@
 <div class="toast" id="toast">Saved</div>
 
 <!-- ============ dialogs ============ -->
+<div class="modal" id="m-terms"><div class="box terms-box">
+  <h3>Terms of use</h3>
+  <p class="tm-lead">Please read and accept these terms before using the AUI Campus Map.</p>
+  <div class="tm-body"><p class="tm-date">Version 1.0 · 8 December 2026</p>
+<h4>1. Who owns this</h4>
+<p>The AUI Campus Map website and software are owned by sadox9 (“the owner”). You may use, change and share the software free of charge for non-commercial purposes under the <a href="https://github.com/sadox9/aui-campus-map/blob/main/LICENSE" target="_blank" rel="noopener">Shared Use License</a>. Doing so never makes you an owner of it.</p>
+<h4>2. Al Akhawayn University</h4>
+<p>“Al Akhawayn University”, “AUI” and the AUI logo are trademarks of Al Akhawayn University in Ifrane. They are used only to name the campus this map shows. This project is independent and is not endorsed by the university.</p>
+<h4>3. Map data</h4>
+<p>Map data includes information from OpenStreetMap, © OpenStreetMap contributors, available under the Open Database License (ODbL). Elevation comes from AWS Terrain Tiles (NASA SRTM and others).</p>
+<h4>4. Your contributions</h4>
+<p>When you propose a change you confirm it is accurate to the best of your knowledge and yours to give, and you give the owner a permanent, free permission to use, change and publish it as part of the map. Proposals are reviewed before they appear. Your proposal, its description and the name you enter (if any) are published publicly for review. Do not include personal or private information.</p>
+<h4>5. Use it fairly</h4>
+<p>Do not send spam or false proposals, try to break or overload the website or its services, impersonate others, or use the map for anything unlawful.</p>
+<h4>6. Accuracy</h4>
+<p>The map, routes and travel times may be incomplete or wrong. They are provided “as is”, without warranty. Do not rely on them in emergencies or where safety matters. The owner is not liable for any loss or damage arising from using the website.</p>
+<h4>7. Privacy</h4>
+<p>There are no accounts. Your unsent work is kept only in your own browser. Sending a proposal passes it through a small service that publishes it for review; the hosting providers (GitHub, Cloudflare) may keep technical logs such as IP addresses.</p>
+<h4>8. Changes</h4>
+<p>These terms may be updated. If they change, you will be asked to agree again before continuing.</p>
+</div>
+  <label class="tm-agree" id="tm-agree-row"><input type="checkbox" id="tm-check"> I have read and agree to the terms of use</label>
+  <div class="row"><span class="tm-copy">© 2026 sadox9 · AUI marks belong to Al Akhawayn University</span><button id="tm-close">Close</button><button id="tm-accept" class="primary" disabled>Agree and continue</button></div>
+</div></div>
 <div class="modal" id="m-mobile"><div class="box">
   <h3>Best on a computer</h3>
   <p>This map isn't compatible with phones and tablets yet. For the full experience, open it on a computer with a physical mouse.</p>

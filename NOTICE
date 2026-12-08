@@ -1,0 +1,17 @@
+AUI Campus Map — notices
+
+The AUI Campus Map software is owned by sadox9 and licensed under the
+Shared Use License (see LICENSE). The following parts are made by others and
+keep their own terms:
+
+- Map data derived from OpenStreetMap (roads, paths, one-way streets,
+  restricted areas, town data): © OpenStreetMap contributors, available under
+  the Open Database License (ODbL) 1.0 — see DATA_LICENSE.md and
+  https://www.openstreetmap.org/copyright. Community additions to the map data
+  are published under the same license, as the ODbL requires.
+- Elevation: AWS Terrain Tiles (NASA SRTM and other sources).
+- polygon-clipping (app/vendor): © Mike Fogel, MIT License — see
+  app/vendor/polygon-clipping.LICENSE.md.
+- "Al Akhawayn University", "AUI" and the AUI logo are trademarks of
+  Al Akhawayn University in Ifrane, used here only to name the campus the map
+  shows. This project is not endorsed by the university.

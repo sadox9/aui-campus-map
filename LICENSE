@@ -1,21 +1,59 @@
-MIT License
+AUI Campus Map — Shared Use License
+Version 1.0 · 2026
 
-Copyright (c) 2026 AUI Campus Map contributors
+Copyright (c) 2026 sadox9. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+This software, its design and the project as a whole (the "Software") are owned
+by the copyright holder above (the "Owner"). This license lets you use, change
+and share the Software. It does not give you ownership of it.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+1. WHAT YOU MAY DO
+   Free of charge, you may:
+   a. use the Software for any lawful, non-commercial purpose;
+   b. study and modify it, and make works based on it;
+   c. share copies of the Software, modified or not.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+2. CONDITIONS
+   a. Ownership stays with the Owner. Using, modifying or sharing the Software
+      does not transfer any ownership or other rights in it to you. You may not
+      claim the Software, or a work based on it, as your own creation.
+   b. Keep this license and the copyright notice with every copy you share,
+      and say clearly what you changed in a modified version.
+   c. Share it free of charge and under this same license. You may not sell
+      the Software, charge for access to it, sublicense it, or offer it under
+      different terms.
+   d. Any other use, including commercial use, needs the Owner's written
+      permission.
+
+3. TRADEMARKS
+   "Al Akhawayn University", "AUI", the AUI logo and related names and marks
+   are the property of Al Akhawayn University in Ifrane. This license grants
+   no rights to use them. Their appearance in the Software does not mean the
+   university endorses it, and you may not use them to suggest that it does.
+
+4. THIRD-PARTY PARTS
+   Parts made by others keep their own licenses, which take priority for those
+   parts (see NOTICE). In particular, map data derived from OpenStreetMap is
+   available under the Open Database License (ODbL) 1.0, © OpenStreetMap
+   contributors.
+
+5. CONTRIBUTIONS
+   If you send the Owner a contribution (for example a map proposal or code
+   change), you confirm you have the right to do so, and you give the Owner a
+   permanent, worldwide, free permission to use, change, publish and license
+   it as part of the Software.
+
+6. ENDING
+   If you break these terms, your permission under this license ends
+   automatically. It is restored if you put things right within 30 days of
+   finding out.
+
+7. NO WARRANTY · NO LIABILITY
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT.
+   THE OWNER IS NOT LIABLE FOR ANY CLAIM, DAMAGE OR OTHER LIABILITY ARISING
+   FROM THE SOFTWARE OR ITS USE. MAPS AND DIRECTIONS MAY BE INACCURATE; DO NOT
+   RELY ON THEM FOR SAFETY.
+
+Earlier copies that were published under the MIT License remain under the MIT
+License for the people who received them.

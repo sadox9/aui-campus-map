@@ -47,4 +47,6 @@ Checks: `node scripts/check.mjs proposals/<file>.json`.
   [Open Database License (ODbL)](https://opendatacommons.org/licenses/odbl/); community additions are published under the same licence.
   See [DATA_LICENSE.md](DATA_LICENSE.md).
 - Elevation: [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (NASA SRTM and others).
-- Code: [MIT](LICENSE). Geometry: [polygon-clipping](https://github.com/mfogel/polygon-clipping) (MIT).
+- Software: © 2026 sadox9 — [Shared Use License](LICENSE): free to use, change and share non-commercially; ownership stays with the author. Third-party parts: see [NOTICE](NOTICE).
+- “Al Akhawayn University”, “AUI” and the AUI logo are trademarks of Al Akhawayn University in Ifrane. This project is not endorsed by the university.
+- Using the website means accepting its [Terms of Use](TERMS.md).

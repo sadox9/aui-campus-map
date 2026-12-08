@@ -1095,6 +1095,8 @@
 
   // ---------- panel ----------
   function kbd(k) { return '<kbd>' + k + '</kbd>'; }
+  /** text from the map data (names, numbers) must never be read as HTML */
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function hintHtml(items) { return items.map(function (it) { return '<span class="k">' + it[0] + ' ' + it[1] + '</span>'; }).join(''); }
   function renderCtx() {
     var el = $('ed-sel'), t = '';
@@ -1124,7 +1126,7 @@
     else if (sel.type === 'surface') t = '<b>' + stypeOf(sel.s.type).label + '</b>' + hintHtml([[kbd('Drag'), 'move'], [kbd('Drag corner'), 'reshape'], [kbd('Drag +'), 'add a corner'], [kbd('Click corner + Del'), 'delete corner'], [kbd('Right-click corner'), 'delete corner'], [kbd('Del'), sel.corner >= 0 ? 'delete corner' : 'delete surface']]);
     else if (sel.type === 'node') t = '<b>Junction</b>' + hintHtml([[kbd('Drag'), 'move'], ['drop on a junction/road', 'connects'], [kbd('Del'), 'remove'], [kbd('Right-click'), 'deselect']]);
     else if (sel.type === 'edge') t = '<b>' + KIND_NAME[sel.e.kind] + (sel.e.oneway ? ' · one-way' : '') + '</b>' + hintHtml([[kbd('Drag'), 'bend'], [kbd('O'), sel.e.kind === 'path' ? 'footpaths are two-way' : sel.e.oneway ? 'reverse direction' : 'make one-way'], [kbd('Del'), 'delete'], [kbd('Right-click'), 'deselect']]);
-    else t = '<b>' + (sel.b.number && sel.b.name ? sel.b.number + ' · ' + sel.b.name : sel.b.name || (sel.b.number ? 'Building ' + sel.b.number : 'Unnamed building')) + '</b>' + hintHtml([[kbd('Drag'), 'move'], [kbd('Q E'), 'rotate'], [kbd('+ −'), 'size'], [kbd('PgUp PgDn'), 'floors'], [kbd('Del'), 'delete']]);
+    else t = '<b>' + esc(sel.b.number && sel.b.name ? sel.b.number + ' · ' + sel.b.name : sel.b.name || (sel.b.number ? 'Building ' + sel.b.number : 'Unnamed building')) + '</b>' + hintHtml([[kbd('Drag'), 'move'], [kbd('Q E'), 'rotate'], [kbd('+ −'), 'size'], [kbd('PgUp PgDn'), 'floors'], [kbd('Del'), 'delete']]);
     el.innerHTML = t;
     el.querySelectorAll('[data-dir]').forEach(function (c) { c.onclick = function () { setRoadDir(c.dataset.dir); }; });
     el.querySelectorAll('[data-tm]').forEach(function (c) { c.onclick = function () { TR.mode = c.dataset.tm; TR.slopeA = null; renderPanel(); redraw(); }; });
