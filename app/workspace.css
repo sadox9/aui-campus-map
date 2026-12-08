@@ -260,3 +260,6 @@ body.map-down > *:not(#unavailable):not(script) { display: none !important; }
 .ua-box .ua-detail { margin-top: var(--s2); color: var(--faint); font-size: 12.5px; min-height: 1em; }
 .ua-box button { margin-top: var(--s5); font: 600 13px var(--sans); color: #fff; background: var(--accent); border: 1px solid var(--accent); border-radius: var(--r); padding: 9px var(--s4); cursor: pointer; }
 .ua-box button:hover { background: var(--accent-hi); }
+
+.wl-main .wl-device { margin-top: var(--s4); padding-top: var(--s3); border-top: 1px solid var(--line); color: var(--faint); font-size: 12.5px; max-width: 38ch; }
+.wl-main .wl-device.warn { color: #f2c4bd; border-top-color: var(--danger); }

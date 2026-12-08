@@ -755,8 +755,9 @@
       strokeAll(world.streets, theme.street, wStreet); strokeAll(world.roads, theme.road, wPrimary);
       if (world.boundary.length) { ctx.strokeStyle = theme.boundary; ctx.lineWidth = 1.6; ctx.setLineDash([6, 6]); path(world.boundary, 0, null, true); ctx.stroke(); ctx.setLineDash([]); }
       // one-way streets: small arrows in the allowed direction when zoomed in
-      if (cam.z > 1.6 && T < 0.3) {
-        ctx.fillStyle = theme === THEMES.dark ? 'rgba(230,240,235,0.55)' : 'rgba(40,60,50,0.5)';
+      var arrowFade = Math.max(0, Math.min(1, (cam.z - 1.6) / 0.4)) * Math.max(0, Math.min(1, (0.3 - T) / 0.12));
+      if (arrowFade > 0.02) {
+        ctx.fillStyle = theme === THEMES.dark ? 'rgba(230,240,235,' + (0.55 * arrowFade).toFixed(3) + ')' : 'rgba(40,60,50,' + (0.5 * arrowFade).toFixed(3) + ')';
         world.oneways.forEach(function (r) {
           if (!visible(r)) return;
           var acc = 0, next = 14 / cam.z;
@@ -830,17 +831,18 @@
                 // same colour as the walls, darkening a touch towards the ground
                 var gr = ctx.createLinearGradient((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, (g1[0] + g2[0]) / 2, (g1[1] + g2[1]) / 2);
                 gr.addColorStop(0, shade(roof, lit)); gr.addColorStop(1, shade(roof, lit * 0.82));
-                ctx.fillStyle = gr;
-                ctx.beginPath(); ctx.moveTo(g1[0], g1[1]); ctx.lineTo(g2[0], g2[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(a[0], a[1]); ctx.closePath(); ctx.fill();
+                ctx.fillStyle = ctx.strokeStyle = gr; ctx.lineWidth = 1;
+                ctx.beginPath(); ctx.moveTo(g1[0], g1[1]); ctx.lineTo(g2[0], g2[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(a[0], a[1]); ctx.closePath(); ctx.fill(); ctx.stroke();
               }
             }
-            ctx.fillStyle = shade(roof, lit);
-            ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.lineTo(e[0], e[1]); ctx.closePath(); ctx.fill();
+            ctx.fillStyle = ctx.strokeStyle = shade(roof, lit); ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.lineTo(e[0], e[1]); ctx.closePath(); ctx.fill(); ctx.stroke();
           });
         }
-        ctx.fillStyle = sel ? '#e9a919' : roof;
+        var hov = !sel && b.id === hoverId;
+        ctx.fillStyle = sel ? shade(roof, 1.32) : hov ? shade(roof, 1.14) : roof;
         path(b.pts, b.h, bz, true); ctx.fill();
-        ctx.strokeStyle = sel ? '#a97409' : theme.edge; ctx.lineWidth = sel ? 2 : 0.8; ctx.stroke();
+        ctx.strokeStyle = sel ? '#8fe0ab' : hov ? 'rgba(255,255,255,0.55)' : theme.edge; ctx.lineWidth = sel ? 2.5 : hov ? 1.4 : 0.8; ctx.stroke();
       });
 
       // Labels — "39 · Name", "Name" or "Bldg 39"; moved below a meetup pin instead of sitting under it
@@ -850,7 +852,12 @@
       if (cam.z > (opts.showIds ? 1.2 : 2.2)) {
         ctx.font = '600 ' + Math.round(Math.min(13, 8 + cam.z * 0.8)) + 'px system-ui, -apple-system, Segoe UI, Roboto, sans-serif';
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        bs.forEach(function (b) {
+        // stable labels: names shown last frame keep their place, then bigger buildings — no blinking while the camera turns
+        var shownNow = {};
+        bs.slice().sort(function (a, c) {
+          var la = labelShown[a.id] ? 1 : 0, lc = labelShown[c.id] ? 1 : 0;
+          return lc - la || footprint(c) - footprint(a);
+        }).forEach(function (b) {
           var text = b.number && b.name ? b.number + ' · ' + b.name : b.name ? b.name : b.number ? 'Bldg ' + b.number : opts.showIds ? b.id : '';
           if (!text) return;
           var s = proj(b.c[0], b.c[1], b.h, tOn ? b.base * exag() : 0), w = ctx.measureText(text).width + 8;
@@ -858,12 +865,13 @@
           for (var pi = 0; pi < pinBoxes.length; pi++) { var pb = pinBoxes[pi];
             if (s[0] + w / 2 > pb[0] && s[0] - w / 2 < pb[2] && s[1] + 8 > pb[1] && s[1] - 8 < pb[3]) { s[1] = pb[4] + 13; } }
           for (var i = 0; i < placed.length; i++) { var q = placed[i]; if (Math.abs(q[0] - s[0]) < (q[2] + w) / 2 && Math.abs(q[1] - s[1]) < 16) return; }
-          placed.push([s[0], s[1], w]);
+          placed.push([s[0], s[1], w]); shownNow[b.id] = 1;
           ctx.lineWidth = 3; ctx.strokeStyle = theme.labelHalo; ctx.strokeText(text, s[0], s[1]);
           ctx.fillStyle = theme.label; ctx.fillText(text, s[0], s[1]);
         });
       }
 
+      if (shownNow) labelShown = shownNow;
       // Town place names (outside the campus): towns/districts first, then landmarks, then the rest as you zoom in
       if (world.places.length) {
         var maxRank = cam.z < 0.5 ? 2 : cam.z < 1 ? 3 : cam.z < 2 ? 5 : 6, cbx = world.bounds;
@@ -1033,16 +1041,34 @@
     }
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey);
 
+    var hoverId = null, hoverRaf = 0, hoverXY = null, labelShown = {};
+    function footprint(b) { if (b._fp == null) { var a = 0, p = b.pts; for (var i = 0; i < p.length; i++) { var q = p[(i + 1) % p.length]; a += p[i][0] * q[1] - q[0] * p[i][1]; } b._fp = Math.abs(a / 2); } return b._fp; }
+    function pickBuilding(X, Y) {
+      var bs = world.buildings.slice().sort(function (a, b) { return depth(a.c[0], a.c[1]) - depth(b.c[0], b.c[1]); }); // nearest first
+      for (var i = 0; i < bs.length; i++) {
+        var b = bs[i], bz = terrainOn() ? b.base * exag() : 0;
+        if (pointInPoly(X, Y, b.pts.map(function (p) { return proj(p[0], p[1], b.h, bz); }))) return b.id;
+      }
+      return null;
+    }
+    canvas.addEventListener('pointermove', function (e) {   // hover highlight (mouse only, not while dragging)
+      if (e.pointerType !== 'mouse' || pointers.size || opts.hover === false) return;
+      hoverXY = local(e);
+      if (!hoverRaf) hoverRaf = requestAnimationFrame(function () {
+        hoverRaf = 0; if (!hoverXY || destroyed) return; updateCam();
+        var id = pickBuilding(hoverXY[0], hoverXY[1]);
+        if (id !== hoverId) { hoverId = id; canvas.style.cursor = id ? 'pointer' : ''; invalidate(); }
+      });
+    });
+    canvas.addEventListener('pointerleave', function () { hoverXY = null; if (hoverId) { hoverId = null; canvas.style.cursor = ''; invalidate(); } });
     function tap(X, Y) {
       updateCam();
       var r = Math.max(7, Math.min(13, 5 + cam.z * 1.4)) * 1.6, best = null, bd = Infinity;
       world.spots.forEach(function (s) { var p = proj(s.x, s.y, 0), d = Math.min(Math.hypot(p[0] - X, p[1] - r * 2.3 - Y), Math.hypot(p[0] - X, p[1] - r - Y)); if (d < r * 1.4 && d < bd) { bd = d; best = s; } });
       if (best) { selectedId = best.id; invalidate(); if (opts.onSelect) opts.onSelect(best.id, 'spot'); return; }
-      var bs = world.buildings.slice().sort(function (a, b) { return depth(a.c[0], a.c[1]) - depth(b.c[0], b.c[1]); }); // nearest first
-      for (var i = 0; i < bs.length; i++) {
-        var b = bs[i], bz = terrainOn() ? b.base * exag() : 0;
-        if (pointInPoly(X, Y, b.pts.map(function (p) { return proj(p[0], p[1], b.h, bz); }))) { if (opts.onSelect) opts.onSelect(b.id, 'building'); return; }
-      }
+      var id = pickBuilding(X, Y);
+      selectedId = id; invalidate();   // the clicked building lights up; clicking empty ground clears it
+      if (opts.onSelect) opts.onSelect(id, id ? 'building' : 'none');
     }
     function focusSelected(animate) {
       var s = world.spots.find(function (q) { return q.id === selectedId; });
@@ -1087,6 +1113,8 @@
       /** draw a route: [[lat, lng], …] or null */
       setRoute: function (coords) { world.route = coords && coords.length > 1 ? coords.map(world.P) : null; invalidate(); },
       select: function (id) { selectedId = id; focusSelected(true); invalidate(); },
+      /** highlight a building (or null) without moving the camera */
+      highlight: function (id) { selectedId = id; invalidate(); },
       setMe: function (p) { me = p; invalidate(); },
       setDark: function (dark) { theme = THEMES[dark ? 'dark' : 'light']; invalidate(); },
       zoom: function (f) { zoomAt(f, W / 2, H / 2); },

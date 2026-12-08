@@ -21,6 +21,7 @@
 
   // ---------- building info card ----------
   function info(id, what) {
+    if (what === 'none') { $('info').style.display = 'none'; return; }
     if (what !== 'building') return;
     var b = data.buildings.find(function (x) { return x.id === id; }), el = $('info');
     el.innerHTML = '';
@@ -33,8 +34,8 @@
     rt.onclick = function () { el.style.display = 'none'; setRouting(true); route.b = { lat: lat, lng: lng, label: h.textContent }; $('rto').value = h.textContent; routeStep(); };
     row.appendChild(rt);
     var btn = document.createElement('button'); btn.textContent = 'Edit this building'; btn.className = 'primary';
-    btn.onclick = function () { el.style.display = 'none'; startEdit().then(function () { window.CampusEditor.selectBuildingById(id); }); };
-    var cl = document.createElement('button'); cl.textContent = 'Close'; cl.onclick = function () { el.style.display = 'none'; };
+    btn.onclick = function () { el.style.display = 'none'; view.highlight(null); startEdit().then(function () { window.CampusEditor.selectBuildingById(id); }); };
+    var cl = document.createElement('button'); cl.textContent = 'Close'; cl.addEventListener('click', function () { view.highlight(null); }); cl.onclick = function () { el.style.display = 'none'; };
     row.appendChild(btn); row.appendChild(cl); el.appendChild(row); el.style.display = 'block';
     tutEvent('building-info');
   }
@@ -159,6 +160,8 @@
   $('c-ok').onclick = function () { hide('m-controls'); };
   $('h-ok').onclick = function () { hide('m-help'); };
   $('h-overview').onclick = function () { hide('m-help'); show('m-welcome'); };
+  // touch-only devices (phones, tablets): make the "computer + mouse" note stand out
+  if (window.matchMedia && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches) $('wl-device').classList.add('warn');
   $('wl-explore').onclick = function () { hide('m-welcome'); LS.set('aui-campus-map:seen-welcome', '2'); };
   $('wl-tut').onclick = function () { hide('m-welcome'); LS.set('aui-campus-map:seen-welcome', '2'); startTutorial(); };
   $('go-tut').onclick = $('mh-tutorial').onclick = function () { startTutorial(); };

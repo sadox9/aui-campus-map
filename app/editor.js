@@ -921,26 +921,26 @@
       if (!showAll && selNodes.indexOf(id) < 0) return;
       var n = doc.nodes[id], s = api.toScreen(n.lat, n.lng);
       if (s[0] < -10 || s[1] < -10 || s[0] > innerWidth + 10 || s[1] > innerHeight + 10) return;
-      ctx.fillStyle = '#0ea5e9'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(s[0], s[1], 3.5, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#5fb37c'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(s[0], s[1], 3.5, 0, 7); ctx.fill(); ctx.stroke();
     });
     if (sel && sel.type === 'node' && doc.nodes[sel.id]) {
       var sn0 = api.toScreen(doc.nodes[sel.id].lat, doc.nodes[sel.id].lng);
-      ctx.strokeStyle = '#0ea5e9'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sn0[0], sn0[1], 9, 0, 7); ctx.stroke();
+      ctx.strokeStyle = '#5fb37c'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(sn0[0], sn0[1], 9, 0, 7); ctx.stroke();
     }
     if (sel && sel.type === 'edge') {
-      strokeLine(edgeLine(sel.e), 'rgba(14,165,233,0.85)', 7);
-      sel.e.mid.forEach(function (p) { var s = api.toScreen(p[0], p[1]); ctx.fillStyle = '#fff'; ctx.strokeStyle = '#0ea5e9'; ctx.lineWidth = 2; ctx.beginPath(); ctx.rect(s[0] - 4, s[1] - 4, 8, 8); ctx.fill(); ctx.stroke(); });
+      strokeLine(edgeLine(sel.e), 'rgba(95,179,124,0.85)', 7);
+      sel.e.mid.forEach(function (p) { var s = api.toScreen(p[0], p[1]); ctx.fillStyle = '#fff'; ctx.strokeStyle = '#5fb37c'; ctx.lineWidth = 2; ctx.beginPath(); ctx.rect(s[0] - 4, s[1] - 4, 8, 8); ctx.fill(); ctx.stroke(); });
     }
     if (sel && sel.type === 'building') {
       var poly = drag && drag.ghost ? drag.ghost : bPoly(sel.b), ok = drag && drag.ghost ? drag.ok : true;
-      fillPoly(poly, ok ? 'rgba(14,165,233,0.25)' : 'rgba(239,68,68,0.35)', ok ? '#0ea5e9' : '#ef4444');
+      fillPoly(poly, ok ? 'rgba(95,179,124,0.25)' : 'rgba(239,68,68,0.35)', ok ? '#5fb37c' : '#ef4444');
       var h = handles(poly);
       var rs = S(h.rot), ss = S(h.scale);
-      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#0ea5e9'; ctx.lineWidth = 2;
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#5fb37c'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(rs[0], rs[1], 7, 0, 7); ctx.fill(); ctx.stroke();
       ctx.beginPath(); ctx.rect(ss[0] - 6, ss[1] - 6, 12, 12); ctx.fill(); ctx.stroke();
     }
-    if (drag && drag.edgeGhost) strokeLine(drag.edgeGhost, drag.ok ? 'rgba(14,165,233,0.9)' : 'rgba(239,68,68,0.9)', 6);
+    if (drag && drag.edgeGhost) strokeLine(drag.edgeGhost, drag.ok ? 'rgba(95,179,124,0.9)' : 'rgba(239,68,68,0.9)', 6);
     if (sel && sel.type === 'surface' && (doc.surfaces || []).indexOf(sel.s) >= 0) {
       var sp0 = sPoly(sel.s); fillPoly(sp0, 'rgba(56,189,248,0.12)', '#38bdf8');
       sp0.forEach(function (q, i) {
