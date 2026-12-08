@@ -235,6 +235,18 @@
             push(r1[0], r1[1], hr1, 0, side); push(r2[0], r2[1], hr2, lift, side); push(r2[0], r2[1], hr2, 0, side);
             push(r1[0], r1[1], hr1, 0, side); push(r1[0], r1[1], hr1, lift, side); push(r2[0], r2[1], hr2, lift, side);
           }
+          // round caps at both ends: pieces meeting at an angle join without wedge-shaped gaps
+          [P[0], P[P.length - 1]].forEach(function (cp) {
+            var N = Math.max(8, Math.min(16, Math.round(hw * 3))), prev = null;
+            for (var s2 = 0; s2 <= N; s2++) {
+              var ang = s2 / N * Math.PI * 2, q = [cp[0] + Math.cos(ang) * hw, cp[1] + Math.sin(ang) * hw], hq = E.raw(q[0], q[1]);
+              if (prev) {
+                var hc = E.raw(cp[0], cp[1]);
+                push(cp[0], cp[1], hc, lift, top); push(prev[0], prev[1], prev[2], lift, top); push(q[0], q[1], hq, lift, top);   // top only: no curb lip at joints
+              }
+              prev = [q[0], q[1], hq];
+            }
+          });
         };
         groups.forEach(function (gp) {
           gp.lines.forEach(function (line) {
