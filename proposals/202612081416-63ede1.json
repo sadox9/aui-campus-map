@@ -1,0 +1,55 @@
+{
+ "format": 1,
+ "created": "2026-12-08T14:15:50.650Z",
+ "ops": {
+  "buildings": {
+   "upsert": [
+    {
+     "id": "bExCafe",
+     "ring": [
+      [
+       33.539397,
+       -5.109917
+      ],
+      [
+       33.539397,
+       -5.109787
+      ],
+      [
+       33.539487,
+       -5.109787
+      ],
+      [
+       33.539487,
+       -5.109917
+      ]
+     ],
+     "levels": 1,
+     "kind": "CATERING",
+     "name": "Pop-up Café"
+    }
+   ],
+   "delete": []
+  },
+  "surfaces": {
+   "upsert": [],
+   "delete": []
+  },
+  "roads": {
+   "add": [],
+   "remove": []
+  },
+  "terrain": {
+   "rows": 161,
+   "cols": 127,
+   "set": []
+  }
+ },
+ "proposal": {
+  "id": "202612081416-63ede1",
+  "title": "Pop-up café",
+  "name": "Example — Omar",
+  "note": "EXAMPLE proposal that breaks a rule on purpose: the café is drawn on top of a street. Try rejecting it.",
+  "received": "2026-12-08T14:16:08.833Z"
+ }
+}
