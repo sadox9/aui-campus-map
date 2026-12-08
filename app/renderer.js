@@ -802,7 +802,10 @@
             if (tOn) {   // foundation: from the ground at each corner up to the floor level (slopes)
               var g1 = proj(wl[0][0], wl[0][1], 0), g2 = proj(wl[1][0], wl[1][1], 0);
               if (Math.abs(g1[1] - a[1]) > 0.5 || Math.abs(g2[1] - c[1]) > 0.5) {
-                ctx.fillStyle = shade(theme === THEMES.dark ? '#8a8a84' : '#b9b5aa', lit * 0.9);
+                // same colour as the walls, darkening a touch towards the ground
+                var gr = ctx.createLinearGradient((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, (g1[0] + g2[0]) / 2, (g1[1] + g2[1]) / 2);
+                gr.addColorStop(0, shade(roof, lit)); gr.addColorStop(1, shade(roof, lit * 0.82));
+                ctx.fillStyle = gr;
                 ctx.beginPath(); ctx.moveTo(g1[0], g1[1]); ctx.lineTo(g2[0], g2[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(a[0], a[1]); ctx.closePath(); ctx.fill();
               }
             }
