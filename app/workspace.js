@@ -14,7 +14,7 @@
   }
   if (!window.CampusBackend || !window.mountCampus3D || !window.CampusRules) { document.addEventListener('DOMContentLoaded', function () { showUnavailable(new Error('scripts missing')); }); showUnavailable(new Error('scripts missing')); return; }
   var view = null, data = null;
-  var state = { showIds: true, terrain: true, exag: 3, nogo: false, dark: true };
+  var state = { showIds: true, terrain: true, exag: 3, nogo: false, dark: true, ground: 1 };
   var $ = function (id) { return document.getElementById(id); };
   var B = window.CampusBackend;
   var LS = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } } };
@@ -44,7 +44,7 @@
   function mount() {
     if (view) view.destroy();
     var c = $('c'), fresh = c.cloneNode(); c.replaceWith(fresh);
-    view = window.mountCampus3D(fresh, data, { dark: state.dark, showIds: state.showIds, terrain: state.terrain, exaggeration: state.exag, showRestricted: state.nogo, onSelect: info, cityControls: true,
+    view = window.mountCampus3D(fresh, data, { dark: state.dark, showIds: state.showIds, terrain: state.terrain, exaggeration: state.exag, showRestricted: state.nogo, groundOpacity: state.ground, onSelect: info, cityControls: true,
       afterDraw: function (ctx, api) { var t = performance.now(); if (window.CampusEditor) window.CampusEditor.render(ctx, api); perfFrame(performance.now() - t); updateCompass(); } });
     window.__view = view;
     if (perf.on) instrument(fresh);
@@ -89,7 +89,7 @@
     [['ids', 'o-ids', 'mv-ids', state.showIds], ['terrain', 'o-terrain', 'mv-terrain', state.terrain], ['nogo', 'o-nogo', 'mv-nogo', state.nogo], ['dark', null, 'mv-dark', state.dark]].forEach(function (r) {
       $(r[0]).classList.toggle('on', r[3]); if (r[1]) $(r[1]).classList.toggle('on', r[3]); $(r[2]).classList.toggle('on', r[3]);
     });
-    $('exagwrap').style.opacity = state.terrain ? 1 : 0.4;
+    $('exagwrap').style.opacity = state.terrain ? 1 : 0.4; $('groundwrap').style.opacity = state.terrain ? 1 : 0.4;
   }
   function toggleIds() { state.showIds = !state.showIds; sync(); view.setOptions({ showIds: state.showIds }); }
   function toggleTerrain() { state.terrain = !state.terrain; sync(); view.setOptions({ terrain: state.terrain }); }
@@ -99,6 +99,7 @@
   $('terrain').onclick = $('o-terrain').onclick = $('mv-terrain').onclick = toggleTerrain;
   $('nogo').onclick = $('o-nogo').onclick = $('mv-nogo').onclick = toggleNogo;
   $('dark').onclick = $('mv-dark').onclick = toggleDark;
+  $('ground').oninput = function () { state.ground = +this.value; $('groundv').textContent = Math.round(state.ground * 100) + '%'; view.setOptions({ groundOpacity: state.ground }); };
   $('exag').oninput = function () { state.exag = +this.value; $('exagv').textContent = '×' + this.value; view.setOptions({ exaggeration: state.exag }); tutEvent('relief'); };
   function whole() { view.reset(); }
   function topView() { view.topView(); }

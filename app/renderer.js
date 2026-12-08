@@ -88,6 +88,155 @@
     var n = parseInt(hex.slice(1), 16);
     return 'rgb(' + Math.round(((n >> 16) & 255) * f) + ',' + Math.round(((n >> 8) & 255) * f) + ',' + Math.round((n & 255) * f) + ')';
   }
+  /** simple ear-clipping triangulation of a polygon [[x,y],…] → index triples (handles concave, rectilinear shapes) */
+  function triangulate(pts) {
+    var n = pts.length; if (n < 3) return [];
+    var idx = [], area = 0, i, res = [];
+    for (i = 0; i < n; i++) { idx.push(i); var q = pts[(i + 1) % n]; area += pts[i][0] * q[1] - q[0] * pts[i][1]; }
+    var ccw = area > 0, cross = function (a, b, c) { return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); };
+    var inTri = function (p, a, b, c) { var d1 = cross(a, b, p), d2 = cross(b, c, p), d3 = cross(c, a, p); return ccw ? d1 > 0 && d2 > 0 && d3 > 0 : d1 < 0 && d2 < 0 && d3 < 0; };
+    for (var guard = 0; idx.length > 3 && guard < 10000; guard++) {
+      var cut = false;
+      for (i = 0; i < idx.length; i++) {
+        var ia = idx[(i + idx.length - 1) % idx.length], ib = idx[i], ic = idx[(i + 1) % idx.length], A = pts[ia], B = pts[ib], C = pts[ic], cr = cross(A, B, C);
+        if (Math.abs(cr) < 1e-9) { idx.splice(i, 1); cut = true; break; }   // straight run: drop the middle point
+        if (ccw ? cr < 0 : cr > 0) continue;                                 // reflex corner
+        var hit = false;
+        for (var j = 0; j < idx.length && !hit; j++) { var k = idx[j]; if (k !== ia && k !== ib && k !== ic && inTri(pts[k], A, B, C)) hit = true; }
+        if (hit) continue;
+        res.push(ia, ib, ic); idx.splice(i, 1); cut = true; break;
+      }
+      if (!cut) break;
+    }
+    if (idx.length === 3) res.push(idx[0], idx[1], idx[2]);
+    return res;
+  }
+  function hexRgb(h) { if (!h || h[0] !== '#') return [0.5, 0.5, 0.5]; var n = parseInt(h.slice(1), 16); return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
+
+  /**
+   * WebGL scene for the tilted 3D view: the terrain as a solid surface carrying the map's ground (lawns, plazas, roads, paths)
+   * lit per pixel, and the buildings as meshes. The GPU's depth buffer decides what is in front — hills hide what is behind them.
+   */
+  function makeSceneGL(c) {
+    var gl = null;
+    try { gl = c.getContext('webgl', { alpha: true, premultipliedAlpha: true, depth: true, antialias: true }) || c.getContext('experimental-webgl'); } catch (e) { gl = null; }
+    if (!gl) return null;
+    var PROJ = 'uniform vec2 cam; uniform vec2 rot; uniform float z, K, T, ex, base, W, H;'
+      + 'vec4 project(vec2 xy, float zh){ float dx=xy.x-cam.x, dy=xy.y-cam.y; float xr=dx*rot.x-dy*rot.y, yr=dx*rot.y+dy*rot.x;'
+      + ' float sx=W*0.5+xr*z, sy=H*0.5-yr*z*K-zh*z*T; return vec4(sx/W*2.0-1.0, 1.0-sy/H*2.0, clamp((yr*T-zh*K)/12000.0,-1.0,1.0), 1.0); }';
+    var VS_T = 'attribute vec3 a; attribute vec2 g; uniform vec4 box; varying float vs; varying vec2 uv;' + PROJ
+      + 'void main(){ gl_Position=project(a.xy,(a.z-base)*ex); uv=vec2((a.x-box.x)/box.z,(box.y-a.y)/box.z);'
+      + ' vec3 n=normalize(vec3(-g.x*ex,-g.y*ex,1.0)); vs=dot(n, vec3(-0.5,0.5,0.70710678))-0.70710678; }';
+    var FS_T = 'precision mediump float; varying float vs; varying vec2 uv; uniform sampler2D tex; uniform float alpha, dk;'
+      + 'void main(){ vec3 col=texture2D(tex,uv).rgb;'
+      + ' if(vs<0.0) col*=1.0-min(0.55,-vs*1.6); else col=mix(col, vec3(1.0,0.972,0.882), min(dk>0.5?0.14:0.26, vs*(dk>0.5?0.6:1.0)));'
+      + ' gl_FragColor=vec4(col*alpha, alpha); }';
+    var VS_B = 'attribute vec2 xy; attribute vec2 hz; attribute vec3 col; varying vec3 vc;' + PROJ
+      + 'void main(){ gl_Position=project(xy,(hz.x-base)*ex+hz.y); vc=col; }';
+    var FS_B = 'precision mediump float; varying vec3 vc; void main(){ gl_FragColor=vec4(vc,1.0); }';
+    function sh(type, src) { var o = gl.createShader(type); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; }
+    function program(vs, fs, uniforms) {
+      var p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('link');
+      var u = {}; uniforms.forEach(function (n) { u[n] = gl.getUniformLocation(p, n); }); return { p: p, u: u };
+    }
+    var COMMON = ['cam', 'rot', 'z', 'K', 'T', 'ex', 'base', 'W', 'H'], PT, PB;
+    try { PT = program(VS_T, FS_T, COMMON.concat(['box', 'tex', 'alpha', 'dk'])); PB = program(VS_B, FS_B, COMMON); } catch (e) { return null; }
+    var aniso = gl.getExtension('EXT_texture_filter_anisotropic') || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
+    var maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || 2048;
+    var tv = gl.createBuffer(), ti = gl.createBuffer(), tCount = 0, tVerts = null, tE = null;
+    var tex = gl.createTexture(), box = [0, 0, 1], hasTex = false;
+    var bv = gl.createBuffer(), bCount = 0, lv = gl.createBuffer(), lCount = 0;
+    function common(P, p) {
+      gl.uniform2f(P.u.cam, p.x, p.y); gl.uniform2f(P.u.rot, p.cb, p.sb); gl.uniform1f(P.u.z, p.z); gl.uniform1f(P.u.K, p.K); gl.uniform1f(P.u.T, p.T);
+      gl.uniform1f(P.u.ex, p.ex); gl.uniform1f(P.u.base, p.base); gl.uniform1f(P.u.W, p.W); gl.uniform1f(P.u.H, p.H);
+    }
+    function attr(P, name, size, stride, offset) { var l = gl.getAttribLocation(P.p, name); if (l < 0) return; gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, stride, offset); }
+    var api = {
+      maxTex: maxTex,
+      uploadTerrain: function (E) {
+        if (!E || E.rows * E.cols > 65535) { tCount = 0; return; }
+        var rows = E.rows, cols = E.cols, g = E.g, at = function (r, cc) { return g[Math.min(rows - 1, Math.max(0, r)) * cols + Math.min(cols - 1, Math.max(0, cc))]; };
+        if (!tVerts || tVerts.length !== rows * cols * 5) tVerts = new Float32Array(rows * cols * 5);
+        for (var r = 0; r < rows; r++) for (var cc = 0; cc < cols; cc++) {   // x, y, height, slope east, slope north
+          var i = (r * cols + cc) * 5;
+          tVerts[i] = E.x0 + cc * E.dx; tVerts[i + 1] = E.y0 - r * E.dy; tVerts[i + 2] = at(r, cc);
+          tVerts[i + 3] = (at(r, cc + 1) - at(r, cc - 1)) / (2 * E.dx); tVerts[i + 4] = (at(r - 1, cc) - at(r + 1, cc)) / (2 * E.dy);
+        }
+        gl.bindBuffer(gl.ARRAY_BUFFER, tv); gl.bufferData(gl.ARRAY_BUFFER, tVerts, gl.DYNAMIC_DRAW);
+        if (tE !== E || !tCount) {
+          var idx = new Uint16Array((rows - 1) * (cols - 1) * 6), k = 0;
+          for (r = 0; r < rows - 1; r++) for (cc = 0; cc < cols - 1; cc++) { var a = r * cols + cc, b = a + 1, d = a + cols, e = d + 1; idx[k++] = a; idx[k++] = d; idx[k++] = b; idx[k++] = b; idx[k++] = d; idx[k++] = e; }
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ti); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW); tCount = idx.length;
+        }
+        tE = E;
+      },
+      /** the map's ground drawn top-down into a texture: { canvas, x0, yT, side } */
+      uploadGround: function (gr) {
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, gr.canvas);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 1));
+        box = [gr.x0, gr.yT, gr.side]; hasTex = true;
+      },
+      /** building meshes: roofs + walls down to the terrain at every corner; selected / hovered roofs lighter */
+      uploadBuildings: function (list, E, th, selId, hovId) {
+        var v = [], ln = [], dark = th.wallDark, light = th.wallLight;
+        var push = function (arr, x, y, h, extra, col) { arr.push(x, y, h, extra, col[0], col[1], col[2]); };
+        list.forEach(function (b) {
+          var rc = hexRgb(th.roof[b.kind] || th.roof.ACADEMIC), sel = b.id === selId, hov = !sel && b.id === hovId;
+          var roof = rc.map(function (x) { return Math.min(1, x * (sel ? 1.32 : hov ? 1.14 : 1)); }), top = b.base + E.base, n = b.pts.length;
+          triangulate(b.pts).forEach(function (i) { var p = b.pts[i]; push(v, p[0], p[1], top, b.h, roof); });
+          for (var k = 0; k < n; k++) {
+            var p1 = b.pts[k], p2 = b.pts[(k + 1) % n];
+            var nx = b.ccw ? p2[1] - p1[1] : p1[1] - p2[1], ny = b.ccw ? p1[0] - p2[0] : p2[0] - p1[0], L = Math.hypot(nx, ny) || 1;
+            var lit = dark + (light - dark) * (0.5 + 0.5 * nx / L), wc = rc.map(function (x) { return x * lit; }), wb = wc.map(function (x) { return x * 0.84; });
+            var g1 = E.raw(p1[0], p1[1]), g2 = E.raw(p2[0], p2[1]);
+            push(v, p1[0], p1[1], g1, 0, wb); push(v, p2[0], p2[1], g2, 0, wb); push(v, p2[0], p2[1], top, b.h, wc);
+            push(v, p1[0], p1[1], g1, 0, wb); push(v, p2[0], p2[1], top, b.h, wc); push(v, p1[0], p1[1], top, b.h, wc);
+            var lc = sel ? [0.56, 0.88, 0.67] : hov ? [0.9, 0.92, 0.9] : rc.map(function (x) { return x * 0.45; });
+            push(ln, p1[0], p1[1], top, b.h, lc); push(ln, p2[0], p2[1], top, b.h, lc);
+          }
+        });
+        gl.bindBuffer(gl.ARRAY_BUFFER, bv); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.DYNAMIC_DRAW); bCount = v.length / 7;
+        gl.bindBuffer(gl.ARRAY_BUFFER, lv); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(ln), gl.DYNAMIC_DRAW); lCount = ln.length / 7;
+      },
+      resize: function (w, h) { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } },
+      clear: function () { gl.viewport(0, 0, c.width, c.height); gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); },
+      draw: function (p) {
+        api.clear();
+        gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+        // buildings first (opaque), then their outlines, then the ground — so a hill in front covers what is behind it
+        if (bCount) {
+          gl.useProgram(PB.p); common(PB, p); gl.disable(gl.BLEND); gl.depthMask(true);
+          gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 1);
+          gl.bindBuffer(gl.ARRAY_BUFFER, bv); attr(PB, 'xy', 2, 28, 0); attr(PB, 'hz', 2, 28, 8); attr(PB, 'col', 3, 28, 16);
+          gl.drawArrays(gl.TRIANGLES, 0, bCount);
+          gl.disable(gl.POLYGON_OFFSET_FILL);
+          if (lCount) { gl.bindBuffer(gl.ARRAY_BUFFER, lv); attr(PB, 'xy', 2, 28, 0); attr(PB, 'hz', 2, 28, 8); attr(PB, 'col', 3, 28, 16); gl.drawArrays(gl.LINES, 0, lCount); }
+        }
+        if (tCount && hasTex) {
+          gl.useProgram(PT.p); common(PT, p);
+          gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(p.alpha >= 0.999);
+          gl.uniform4f(PT.u.box, box[0], box[1], box[2], 0); gl.uniform1f(PT.u.alpha, p.alpha); gl.uniform1f(PT.u.dk, p.dark ? 1 : 0);
+          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(PT.u.tex, 0);
+          gl.bindBuffer(gl.ARRAY_BUFFER, tv); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ti);
+          var la = gl.getAttribLocation(PT.p, 'a'), lg = gl.getAttribLocation(PT.p, 'g');
+          gl.enableVertexAttribArray(la); gl.vertexAttribPointer(la, 3, gl.FLOAT, false, 20, 0);
+          gl.enableVertexAttribArray(lg); gl.vertexAttribPointer(lg, 2, gl.FLOAT, false, 20, 12);
+          gl.drawElements(gl.TRIANGLES, tCount, gl.UNSIGNED_SHORT, 0);
+          gl.depthMask(true);
+        }
+        // attribute slots are shared between the two programs: switch them off again
+        for (var i = 0; i < 4; i++) gl.disableVertexAttribArray(i);
+      },
+      destroy: function () { var x = gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); },
+    };
+    return api;
+  }
   function pointInPoly(x, y, pts) {
     var c = false;
     for (var i = 0, j = pts.length - 1; i < pts.length; j = i++) {
@@ -439,7 +588,43 @@
   window.mountCampus3D = function (canvas, data, opts) {
     opts = opts || {};
     var mctx = canvas.getContext('2d'), ctx = mctx;
-    var cache = document.createElement('canvas'), cctx = cache.getContext('2d'), version = 0, lastKey = '';   // frame cache
+    var cache = document.createElement('canvas'), cctx = cache.getContext('2d'), version = 0, lastKey = '';   // frame cache (top layer)
+    // layers above the ground canvas: smooth terrain shading on the GPU, then buildings / labels / overlays
+    var glc = document.createElement('canvas'), top = document.createElement('canvas'), tctx = top.getContext('2d');
+    [glc, top].forEach(function (c) { c.style.position = 'fixed'; c.style.pointerEvents = 'none'; c.setAttribute('aria-hidden', 'true'); });
+    if (canvas.parentNode) { canvas.parentNode.insertBefore(top, canvas.nextSibling); canvas.parentNode.insertBefore(glc, top); }
+    var TG = makeSceneGL(glc);   // null when WebGL is not available: everything is drawn in 2D as before
+    var glState = {}, terrainVer = 0, groundCanvas = null;
+    /** the map's ground (lawns, plazas, sports, parking, roads, paths, campus edge) drawn top-down for the GPU terrain */
+    function buildGround(size) {
+      var E = world.E, x0 = E.x0, yT = E.y0, side = Math.max((E.cols - 1) * E.dx, (E.rows - 1) * E.dy);
+      var cv = groundCanvas || (groundCanvas = document.createElement('canvas')); cv.width = cv.height = size;
+      var g = cv.getContext('2d'), k = size / side;
+      g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = theme.bg; g.fillRect(0, 0, size, size);
+      g.setTransform(k, 0, 0, -k, -x0 * k, yT * k);   // world metres → texture pixels (north up)
+      g.lineJoin = 'round'; g.lineCap = 'round';
+      var trace = function (r, close) { if (!r.length) return; g.moveTo(r[0][0], r[0][1]); for (var i = 1; i < r.length; i++) g.lineTo(r[i][0], r[i][1]); if (close) g.closePath(); };
+      var fillL = function (list, col) { if (!list.length) return; g.fillStyle = col; g.beginPath(); list.forEach(function (r) { trace(r, true); }); g.fill(); };
+      var strokeL = function (list, col, w, dash) { if (!list.length) return; g.strokeStyle = col; g.lineWidth = w; g.setLineDash(dash || []); g.beginPath(); list.forEach(function (r) { trace(r, false); }); g.stroke(); g.setLineDash([]); };
+      if (world.boundary.length) fillL([world.boundary], theme.campus);
+      fillL(world.townBuildings, theme.town); fillL(world.green, theme.green); fillL(world.water, theme.water); strokeL(world.waterways, theme.waterway, 3);
+      var dk = theme === THEMES.dark;
+      world.surfaces.forEach(function (r) { var ty = SURFACE_TYPES.filter(function (t) { return t.id === r.type; })[0] || SURFACE_TYPES[0]; fillL([r], dk ? ty.dark : ty.light); });
+      fillL(world.pitches, theme.pitch); fillL(world.parking, theme.parking);
+      strokeL(world.paths, theme.path, 1.1, [2.2, 2.2]);
+      strokeL(world.streets, theme.roadCase, 6.6); strokeL(world.roads, theme.roadCase, 8.8);
+      strokeL(world.streets, theme.street, 5.4); strokeL(world.roads, theme.road, 7.2);
+      if (world.boundary.length) { g.strokeStyle = theme.boundary; g.lineWidth = 1.2; g.setLineDash([5, 5]); g.beginPath(); trace(world.boundary, true); g.stroke(); g.setLineDash([]); }
+      return { canvas: cv, x0: x0, yT: yT, side: side };
+    }
+    /** upload to the GPU only what changed: terrain heights, the ground image, the building meshes */
+    function syncGL() {
+      var E = world.E, size = qLevel === 0 && TG.maxTex >= 4096 ? 4096 : 2048, sameWorld = glState.world === world;
+      if (!sameWorld || glState.tver !== terrainVer) TG.uploadTerrain(E);
+      if (!sameWorld || glState.theme !== theme || glState.size !== size) TG.uploadGround(buildGround(size));
+      if (!sameWorld || glState.theme !== theme || glState.tver !== terrainVer || glState.sel !== selectedId || glState.hov !== hoverId) TG.uploadBuildings(world.buildings, E, theme, selectedId, hoverId);
+      glState = { world: world, theme: theme, tver: terrainVer, size: size, sel: selectedId, hov: hoverId };
+    }
     var theme = THEMES[opts.dark ? 'dark' : 'light'];
     var selectedId = opts.selectedId || null;
     var me = null;
@@ -668,7 +853,7 @@
       // redraw the map only if the camera or the data changed; otherwise reuse the cached frame (editor overlays, brush, hover)
       var key = cam.x + '|' + cam.y + '|' + cam.z + '|' + cam.bearing + '|' + T + '|' + W + '|' + H + '|' + dpr + '|' + version, needBase = key !== lastKey;
       if (needBase) {
-      lastKey = key; ctx = cctx;
+      lastKey = key; ctx = mctx;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.fillStyle = theme.bg; ctx.fillRect(0, 0, W, H);
       if (T > 0.6) { // a hint of sky at the horizon when looking far
@@ -681,7 +866,7 @@
 
       // Terrain surface (back to front) so hills hide what's behind them
       var cells = null;
-      if (tOn && T > 0.02) {
+      if (tOn && T > 0.02 && !TG) {
         // level of detail: coarser grid when cells get tiny on screen, or when too many would be visible (wide tilted views)
         var lod = 1; while (lod < 8 && world.E.dx * lod * cam.z < 7) lod *= 2;
         for (;;) {
@@ -775,6 +960,18 @@
         });
       }
       // no-go zones (military etc.) + closed roads — shown only when switched on (routes avoid them either way)
+      // ---- GPU: smooth terrain light & shadow over the ground ----
+      var glScene = !!(TG && tOn && T > 0.02 && world.E);   // tilted 3D on the GPU: solid ground + buildings with real depth
+      if (TG) {
+        if (glScene) {
+          syncGL();
+          var ga = opts.groundOpacity == null ? 1 : Math.max(0.15, Math.min(1, +opts.groundOpacity));
+          TG.draw({ x: cam.x, y: cam.y, cb: cb, sb: sb, z: cam.z * dpr, K: K, T: T, ex: exag(), base: world.E.base, W: W * dpr, H: H * dpr, alpha: ga, dark: theme === THEMES.dark });
+        } else TG.clear();
+      }
+      // ---- top layer (cached): restricted zones, route, buildings, labels ----
+      ctx = cctx; cctx.setTransform(1, 0, 0, 1, 0, 0); cctx.clearRect(0, 0, cache.width, cache.height); cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
       if (opts.showRestricted) world.closedRoads.forEach(function (r) {
         if (!visible(r)) return;
         ctx.strokeStyle = r.all ? 'rgba(220,38,38,0.9)' : 'rgba(234,88,12,0.9)'; ctx.lineWidth = Math.max(2.5, 4 * zw); ctx.setLineDash([6, 4]);
@@ -804,6 +1001,7 @@
       // Buildings, far to near
       var bs = world.buildings.filter(function (b) { return onScreen(b.c[0], b.c[1], 80); });
       bs.sort(function (a, b) { return depth(b.c[0], b.c[1]) - depth(a.c[0], a.c[1]); });
+      if (!glScene) {
       if (T > 0.02 && Q.shadows) {
         ctx.fillStyle = theme.shadow;
         bs.forEach(function (b) {
@@ -844,6 +1042,7 @@
         path(b.pts, b.h, bz, true); ctx.fill();
         ctx.strokeStyle = sel ? '#8fe0ab' : hov ? 'rgba(255,255,255,0.55)' : theme.edge; ctx.lineWidth = sel ? 2.5 : hov ? 1.4 : 0.8; ctx.stroke();
       });
+      }
 
       // Labels — "39 · Name", "Name" or "Bldg 39"; moved below a meetup pin instead of sitting under it
       var pr = Math.max(7, Math.min(13, 5 + cam.z * 1.4)), pinBoxes = world.spots.map(function (s) {
@@ -902,8 +1101,8 @@
       if (selSpot) drawPin(selSpot, r, true);
 
       }
-      ctx = mctx;
-      mctx.setTransform(1, 0, 0, 1, 0, 0); mctx.drawImage(cache, 0, 0); mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx = tctx;
+      tctx.setTransform(1, 0, 0, 1, 0, 0); tctx.clearRect(0, 0, top.width, top.height); tctx.drawImage(cache, 0, 0); tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       stats.cached = !needBase; stats.ms = performance.now() - tDraw; stats.frames = (stats.frames || 0) + 1;
       if (needBase && T > 0.02) adaptQuality(stats.ms);   // only 3D frames say anything about the machine
       if (opts.afterDraw) opts.afterDraw(ctx, api);
@@ -944,6 +1143,9 @@
       W = rect.width; H = rect.height;
       canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
       cache.width = canvas.width; cache.height = canvas.height; lastKey = '';
+      top.width = canvas.width; top.height = canvas.height;
+      if (TG) TG.resize(canvas.width, canvas.height);
+      [glc, top].forEach(function (c) { c.style.left = rect.left + 'px'; c.style.top = rect.top + 'px'; c.style.width = rect.width + 'px'; c.style.height = rect.height + 'px'; });
       if (!fitted) { fit(); fitted = true; focusSelected(false); }
       requestDraw();
     }
@@ -1109,7 +1311,7 @@
       panBy: function (dx, dy) { panBy(dx, dy); },
       setData: function (d) { var r = world && world.route; world = build(d); world.route = r; invalidate(); },
       /** landscaping: the elevation grid was edited in place — refresh only what depends on it */
-      refreshTerrain: function () { var E = world.E; if (!E) return; E.lods = {}; E.makeBitmap(); world.computeBases(); invalidate(); },
+      refreshTerrain: function () { var E = world.E; if (!E) return; E.lods = {}; E.makeBitmap(); world.computeBases(); terrainVer++; invalidate(); },
       /** draw a route: [[lat, lng], …] or null */
       setRoute: function (coords) { world.route = coords && coords.length > 1 ? coords.map(world.P) : null; invalidate(); },
       select: function (id) { selectedId = id; focusSelected(true); invalidate(); },
@@ -1131,13 +1333,14 @@
       topView: function () { if (!roam) { cam.pitch = T; roam = true; } animateTo({ bearing: 0, pitch: 0 }, 450); },
       isManual: function () { return roam; },
       /** last frame: draw time (ms, excluding the editor overlay), frames drawn, terrain level of detail */
-      stats: function () { return stats; },
+      stats: function () { stats.gpu = !!TG; return stats; },
       /** 'auto' (default) or a fixed level 0 (full) … 3 (lightest) */
       setQuality: function (q) { qAuto = q === 'auto'; if (!qAuto) { qLevel = Math.max(0, Math.min(QUALITY.length - 1, q)); Q = QUALITY[qLevel]; stats.quality = qLevel; } resize(); },
       camera: function () { return { x: cam.x, y: cam.y, z: cam.z, bearing: cam.bearing, pitch: T, roam: roam }; },
       reset: function () { roam = false; fit(); requestDraw(); },
       destroy: function () {
         destroyed = true; if (ro) ro.disconnect(); if (raf) cancelAnimationFrame(raf);
+        if (TG) TG.destroy(); [glc, top].forEach(function (c) { if (c.parentNode) c.parentNode.removeChild(c); });
         window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey);
       },
     };
